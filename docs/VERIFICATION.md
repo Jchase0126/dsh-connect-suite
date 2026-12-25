@@ -23,7 +23,7 @@
 npm run verify
 ```
 
-结果：退出码 `0`；`node --check` 四份源码通过；`client.js is up to date (226207 bytes)`；`node --test --test-isolation=none tests/*.test.mjs` 报告 **tests 18 / pass 18 / fail 0 / skipped 0**。
+结果：退出码 `0`；`node --check` 四份源码通过；`client.js is up to date (226207 bytes)`；`node --test --test-isolation=none tests/*.test.mjs` 报告 **tests 19 / pass 19 / fail 0 / skipped 0**。
 
 | 测试文件 | 覆盖要点 | 结果 |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ npm run verify
 | `tests/volatile.test.mjs` | 稳定引用、实时快照、数据冻结；`volatileEntries` 只识别 `[autoclaw]`；模拟 DSH 差异判断只把 AutoClaw 编辑视为 volatile；模拟 `_commitVolatile` 热路径保留引用并通知监听者 | 通过 |
 | `tests/integration.test.mjs` | 根入口 `apply` 同时装载两半；AutoClaw 编辑热生效；AutoClaw 配置持久化只写 `autoclaw` 并保留 `zcode`；清理顺序；AutoClaw 同步启动抛错时错误隔离、ZCode 仍运行并正确释放 | 通过 |
 | `tests/client.test.mjs` | 根 `client.js` 由两份 vendor 客户端确定性生成且无漂移；工厂无顶层副作用且只 require React；两个客户端半部贡献页面身份并在释放后清理；ZCode 可选服务存在时路由徽章注册；一个半部抛错时另一个半部仍挂载 | 通过 |
+| `tests/autoclaw-tool-output.test.mjs` | `autoclaw_manage` 的原始工具结果与渲染文本都能通过 DSH 的无损 JSON 契约；固定运行时快照含 `undefined` 的场景防止回归 | 通过 |
 
 这些测试使用本地假宿主/模拟 DSH 行为，不是真实的 DSH 运行时端到端测试。
 
@@ -87,7 +88,7 @@ tar -tzf dist/dsh-connect-suite-1.0.0.tgz
 ## 已知未通过/未纳入根脚本的检查
 
 - AutoClaw 上游原始测试（`vendor/autoclaw/tests`）未作为根 npm 脚本发布。开发期间直接对原始 vendor 源码树运行得到 **246 项中 239 通过、7 失败**；根因是 (a) 上游测试从 `../index.js` 导入 `Config`，而整合快照刻意移除了该平铺导出，(b) 归因/请求头测试在源码目录解析不到可选的宿主 peer `@deepseek-ai/dsh-llm`。这些失败说明的是“上游原始测试契约与合并适配/裸源码环境不同”，不是根离线测试失败；详见 [UPSTREAM.md](../UPSTREAM.md)。后续若要恢复这项检查，需要测试专用适配或真实宿主依赖环境。
-- 根测试 18 项中没有一项连接真实的外部 AutoClaw/ZCode 服务。
+- 根测试 19 项中没有一项连接真实的外部 AutoClaw/ZCode 服务。
 
 ## 未在本次环境完成
 

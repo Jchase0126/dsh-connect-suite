@@ -21,7 +21,7 @@
 
 当前环境实际做过以下验证（详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)）：
 
-- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **18/18 通过**。
+- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **19/19 通过**。
 - `npm run test:upstream:zcode`：ZCode 上游离线回归 **346/346 通过**。
 - 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
 - 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
@@ -162,7 +162,7 @@ dsh-connect-suite/
 
 ```bash
 npm run check                  # 语法 + client.js 是否为最新生成物
-npm test                       # 整合层 18 项离线测试
+npm test                       # 整合层 19 项离线测试
 npm run verify                 # check + test（提交前必跑）
 npm run test:upstream:zcode    # ZCode 上游离线回归 346 项
 npm run build:client           # vendor 客户端有改动时重新生成 client.js

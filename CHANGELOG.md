@@ -2,6 +2,17 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [Unreleased]
+
+### 修复
+
+- **AutoClaw 管理工具输出**：`autoclaw_manage` 现在返回无损 JSON，不再因运行时快照中的 `undefined` 字段被 DSH 拒绝（`returned invalid output: value is not lossless JSON`）。新增 `tests/autoclaw-tool-output.test.mjs` 回归测试。
+- **真实桌面 DSH 验证**：在 Windows 桌面 DSH 0.3.0-rc.5 的 `desktop` profile 中以本地 `link:` 安装，确认旧两个插件已移除、`autoclaw_manage status` 与 `zcode_start_plan_status` 均正常返回。
+
+### 验证
+
+- `npm run verify`：19/19 通过。
+
 ## [1.0.0] — 2026-12-25
 
 首个整合版本：把 `dsh-connect-autoclaw` 0.2.0 与 `dsh-zcode-startplan` 1.0.13 合成一个 DSH 插件包。

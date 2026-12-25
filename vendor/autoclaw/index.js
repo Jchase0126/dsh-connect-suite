@@ -64,6 +64,10 @@ export function createApiHandler(runtime, connection) {
 }
 
 export function createManagementTool(runtime) {
+  // DSH validates tool results as lossless JSON before rendering them. Runtime
+  // snapshots intentionally contain `undefined` for absent fields, so round-trip
+  // through JSON here to drop those keys and normalize non-finite sentinels.
+  const lossless = value => JSON.parse(JSON.stringify(value))
   return {
     name:'autoclaw_manage',
     description:'Read AutoClaw connection status, refresh local account/catalog/credit metadata, select a local account, save connector settings, or explicitly test ONE model. test spends upstream credits; use only when the user requests it. Never returns tokens or modifies AutoClaw files.',
@@ -73,7 +77,7 @@ export function createManagementTool(runtime) {
     isConcurrencySafe: args => args?.action === 'status',
     async execute(args, exec) {
       if (!args || typeof args !== 'object') throw new TypeError('参数必须是对象')
-      return runtime.action(args.action, args.action === 'settings' ? {settings:args.settings ?? {}} : args, exec.signal)
+      return lossless(await runtime.action(args.action, args.action === 'settings' ? {settings:args.settings ?? {}} : args, exec.signal))
     }
   }
 }
