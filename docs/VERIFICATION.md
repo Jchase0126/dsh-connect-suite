@@ -71,7 +71,7 @@ npm run test:upstream:zcode
 
 - 这一步证明的是打包/声明/加载器可以识别并登记根插件；**不等于**已经真正启动桌面 UI 或跑过两套供应商。提取副本缺少 Windows 原生绑定，未完成真实交互式启动。
 
-### 5. 发布包内容检查
+### 5. 发布包内容检查与实际 `.tgz` 安装冒烟
 
 命令（生成物在 `dist/`，不入库）：
 
@@ -80,7 +80,9 @@ npm pack --pack-destination dist
 tar -tzf dist/dsh-connect-suite-1.0.0.tgz
 ```
 
-`prepack`（`npm run build:client && npm run check`）通过。tarball 包含根运行文件 `package.json`、`index.js`、`client.js`、`src/`、`vendor/`（AutoClaw 48 个文件、ZCode 85 个文件）、`scripts/`、`locale/`、`tests/`、`icon.svg`、`cordis.patch.yml` 与全部根/`docs/` Markdown 文档及 `LICENSE`。不包含根 `node_modules/`、`dist/`、日志、`.git/`、真实 profile、账号数据或上游仓库辅助清单。打包清单另经人工扫描确认无本机路径或真实凭据；测试中的账号/手机号/令牌均为占位 fixture。
+`prepack`（`npm run build:client && npm run check`）通过。tarball 共 158 个文件，包含根运行文件 `package.json`、`index.js`、`client.js`、`src/`、`vendor/`（AutoClaw 48 个文件、ZCode 85 个文件）、`scripts/`、`locale/`、`tests/`、`icon.svg`、`cordis.patch.yml` 与全部根/`docs/` Markdown 文档及 `LICENSE`。不包含根 `node_modules/`、`dist/`、日志、`.git/`、真实 profile、账号数据或上游仓库辅助清单。打包清单另经人工扫描确认无本机路径或真实凭据；测试中的账号/手机号/令牌均为占位 fixture。
+
+随后在**另一个**全新的隔离 DSH home 中，用同一提取的 DSH `0.3.0-rc.5` CLI 执行 `dsh plugin --profile smoketgz add <绝对路径>/dsh-connect-suite-1.0.0.tgz`：pnpm 退出码 `0`，依赖登记为 `file:.../dsh-connect-suite-1.0.0.tgz`，解包出的 `node_modules/dsh-connect-suite/` 含运行文件与四篇 `docs/`；再跑 `dsh --profile smoketgz --dump-config` 退出码 `0`，同样输出 `id: connect-suite`、`name: dsh-connect-suite`、`config: {}`。这验证了实际 Release 形状的 `.tgz` 能被 DSH 安装与配置加载器登记；仍不等于桌面 UI 启动或在线调用验收。
 
 ## 已知未通过/未纳入根脚本的检查
 
@@ -96,7 +98,7 @@ tar -tzf dist/dsh-connect-suite-1.0.0.tgz
 3. 真实 AutoClaw Windows 登录态扫描、令牌过期后重扫、积分刷新、账号自动故障切换与模型测速。
 4. 真实 ZCode 设备登录/验证码（`cn`/`intl`）、赠送 plan 领取、账号池分配与模型推理。
 5. 可选本地 Anthropic 推理端点/OpenAI 兼容网关在真实端口上的请求（默认关闭，本次未启用）。
-6. 从 GitHub URL 安装与从 GitHub Release `.tgz` 安装（本次仅验证了本地打包与本地目录的插件登记/配置合成；tarball 内容已人工检查）。
+6. 直接在 DSH 中通过 `github:Jchase0126/dsh-connect-suite` 从 GitHub URL 安装，以及在 GitHub Releases 页面点击下载附件（本次验证了本地 `npm pack` 产出的 `.tgz` 安装与本地目录 `link:` 登记；GitHub URL 安装和发布页下载未实际执行）。
 7. Linux/macOS 真实运行（AutoClaw 本机凭据读取依赖 Windows DPAPI）与 DSH 后续版本兼容性。
 8. 上游远程服务的额度、地区限制或风控行为；这些由服务提供方控制，不属于本地回归可保证的范围。
 
