@@ -15,10 +15,12 @@ import {
   ZCODE_BILLING_CLAIM_URL,
   ZCODE_BILLING_PREVIEW_URL,
   ZCODE_CLIENT_CONFIGS_URL,
+  ZCODE_CODING_PLAN_RESET_URL,
   ZCODE_EVENT_REPORT_URL,
   ZCODE_MARKETING_TOUCH_URL,
   ZCODE_OAUTH_CLI_INIT_URL,
   ZCODE_ORIGIN,
+  ZCODE_QUOTA_LIMIT_URL,
   ZCODE_APP_VERSION_FALLBACK,
   ZCODE_FALLBACK_MODELS,
   buildZcodeHeaders,
@@ -951,6 +953,284 @@ function fetchClientConfigs(credential, fetchImpl) {
   })
   clientConfigsInflight.set(key, promise)
   return promise
+}
+
+/**
+ * 读取 Start Plan（体验套餐）资格预览。
+ *
+ * 官方客户端 `client/configs` 的 `configs.startPlanPreview`：
+ * `{ planId, name, entitlements: [{ grantUnits, meter, period, showName, unitType }] }`。
+ * 这是「新用户体验套餐」的展示配置，**不是营销赠送活动的可领取列表**。
+ * 营销赠送仍由 `fetchClaimablePlans`（marketing/touch + billing/preview）负责，
+ * 不可拿到预览里的 planId 就直接发领取请求。
+ *
+ * 返回 `null` 表示服务端明确没有提供预览；`undefined` 表示配置请求失败。
+ *
+ * @param {any} credential
+ * @param {typeof fetch} [fetchImpl]
+ * @returns {Promise<{ planId: string, name: string, entitlements: Array<{ grantUnits: number, meter: string, period: string, showName: string, unitType: string }> } | null | undefined>}
+ */
+export async function fetchStartPlanPreview(credential, fetchImpl = globalThis.fetch) {
+  const parsed = await fetchClientConfigs(credential, fetchImpl)
+  if (parsed === undefined) return undefined
+  const preview = parsed?.data?.configs?.startPlanPreview
+  if (preview === undefined || preview === null) return null
+  if (typeof preview !== 'object' || Array.isArray(preview)) return null
+  if (typeof preview.planId !== 'string' || typeof preview.name !== 'string' || !Array.isArray(preview.entitlements)) return null
+  const entitlements = preview.entitlements
+    .filter((item) => item !== null
+      && typeof item === 'object'
+      && typeof item.grantUnits === 'number'
+      && Number.isFinite(item.grantUnits)
+      && typeof item.meter === 'string'
+      && typeof item.period === 'string'
+      && typeof item.showName === 'string'
+      && typeof item.unitType === 'string')
+    .map((item) => ({
+      grantUnits: item.grantUnits,
+      meter: item.meter,
+      period: item.period,
+      showName: item.showName,
+      unitType: item.unitType,
+    }))
+  return { planId: preview.planId, name: preview.name, entitlements }
+}
+
+/** 宽容解析上游数值（部分接口把数字编码成字符串）。 */
+function looseNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : undefined
+  }
+  return undefined
+}
+
+const clampPercent = (value) => Math.max(0, Math.min(100, value))
+
+/** 上游业务码：官方额度/重置接口常见 `{code:0}` 或 `{code:200}`。 */
+function isUpstreamOk(payload) {
+  if (payload === null || typeof payload !== 'object') return false
+  if (payload.success === false) return false
+  const code = payload.code
+  return code === undefined
+    || code === null
+    || code === 0
+    || code === 200
+    || code === '0'
+    || code === '200'
+}
+
+function upstreamMessage(payload, status, fallback) {
+  const candidates = [payload?.msg, payload?.message, payload?.error, payload?.data?.msg, payload?.data?.error]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) return candidate.trim()
+  }
+  return `${fallback}（HTTP ${status}）`
+}
+
+function normalizeQuotaUsageDetail(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const modelCode = typeof raw.modelCode === 'string'
+    ? raw.modelCode.trim()
+    : typeof raw.model_code === 'string' ? raw.model_code.trim() : ''
+  const displayName = typeof raw.displayName === 'string'
+    ? raw.displayName.trim()
+    : typeof raw.display_name === 'string' ? raw.display_name.trim() : ''
+  const usage = looseNumber(raw.usage)
+  return {
+    modelCode,
+    displayName,
+    ...(usage !== undefined ? { usage } : {}),
+  }
+}
+
+/**
+ * 把官方 `/api/monitor/usage/quota/limit` 的响应归一成稳定形状。
+ *
+ * 官方 `percentage` 是**已使用占比**（0–100），前端 `remainingPercent`
+ * 按 `100 - percentage` 计算；缺失 percentage 时退化为 `remaining / number`。
+ * `nextResetTime` 统一成毫秒；因上游当前已返回毫秒、旧版本可能返回秒，
+ * 统一用 `toEpochMs`（<1e12 视为秒）。
+ *
+ * @param {any} payload 完整响应体（`{code,data:{limits}}`）；也兼容 `{data:{limits}}`
+ * @returns {Array<{type:string,unit:number|null,number:number|null,usage:number|null,currentValue:number|null,remaining:number|null,percentage:number|null,remainingPercent:number|null,nextResetTime:number|null,usageDetails:Array<{modelCode:string,displayName:string,usage?:number}>}> | undefined}
+ */
+export function normalizeQuotaLimits(payload) {
+  const data = payload?.data !== undefined ? payload.data : payload
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined
+  if (!Array.isArray(data.limits)) return undefined
+  return data.limits.map((raw) => {
+    const item = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+    const type = typeof item.type === 'string' ? item.type.trim() : ''
+    const unit = looseNumber(item.unit)
+    const number = looseNumber(item.number)
+    const usage = looseNumber(item.usage)
+    const currentValue = looseNumber(item.currentValue ?? item.current_value)
+    const remaining = looseNumber(item.remaining)
+    const rawPercentage = looseNumber(item.percentage)
+    const percentage = rawPercentage === undefined ? null : clampPercent(rawPercentage)
+    let remainingPercent = null
+    if (percentage !== null) remainingPercent = clampPercent(100 - percentage)
+    else if (remaining !== undefined && number !== undefined && number > 0) remainingPercent = clampPercent((remaining / number) * 100)
+    const rawReset = looseNumber(item.nextResetTime ?? item.next_reset_time)
+    const resetMs = rawReset === undefined ? 0 : toEpochMs(rawReset)
+    const usageDetails = Array.isArray(item.usageDetails)
+      ? item.usageDetails.map(normalizeQuotaUsageDetail).filter((detail) => detail !== undefined)
+      : []
+    return {
+      type,
+      unit: unit ?? null,
+      number: number ?? null,
+      usage: usage ?? null,
+      currentValue: currentValue ?? null,
+      remaining: remaining ?? null,
+      percentage,
+      remainingPercent,
+      nextResetTime: resetMs > 0 ? resetMs : null,
+      usageDetails,
+    }
+  })
+}
+
+/**
+ * 拉取官方编程套餐实时额度。
+ *
+ * ⚠ 该端点用**原始 zcode_jwt** 做 `authorization` 头（官方 `Np(t)` 即
+ * `{authorization:t.authorization}`），不是 `Bearer ...`；其余客户端指纹头
+ * 与官方请求一致。失败抛中文 Error，成功返回 `{limits,fetchedAt}`。
+ */
+export async function fetchQuotaLimits(credential, fetchImpl = globalThis.fetch) {
+  const token = typeof credential?.zcode_jwt === 'string' ? credential.zcode_jwt.trim() : ''
+  if (token.length === 0) throw new Error('缺少 ZCode 登录凭据，请先重新登录')
+  const headers = buildZcodeHeaders(credential, {
+    json: false,
+    appVersion: zcodeVersionGatedAppVersion(credential),
+  })
+  delete headers.Authorization
+  delete headers.authorization
+  headers.authorization = token
+  let response
+  try {
+    response = await fetchWithTimeout(fetchImpl, ZCODE_QUOTA_LIMIT_URL, { method: 'GET', headers }, 15_000)
+  } catch (error) {
+    throw new Error(`额度查询网络失败：${error instanceof Error ? error.message : String(error)}`)
+  }
+  let payload
+  try {
+    payload = await response.json()
+  } catch {
+    throw new Error(`额度查询返回了无法解析的响应（HTTP ${response.status}）`)
+  }
+  if (!response.ok || !isUpstreamOk(payload)) throw new Error(upstreamMessage(payload, response.status, '额度查询失败'))
+  const limits = normalizeQuotaLimits(payload)
+  if (limits === undefined) throw new Error('额度查询响应缺少 limits')
+  return { limits, fetchedAt: Date.now() }
+}
+
+/**
+ * 归一官方 `/coding-plan/reset/status`。
+ * 官方响应体 `data`：`available_five_hour_resets` / `available_week_resets`
+ * （元素 `{expire_at}`，秒），`latest_*_reset_history`（`{used_at}|null`）。
+ * 这里同时接受 camelCase，返回可用重置机会的毫秒到期时间数组。
+ */
+export function normalizeResetStatus(payload) {
+  const data = payload?.data !== undefined ? payload.data : payload
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined
+  const knownKeys = [
+    'available_five_hour_resets', 'available_week_resets',
+    'availableFiveHourResets', 'availableWeekResets',
+    'latest_five_hour_reset_history', 'latest_week_reset_history',
+    'latestFiveHourResetHistory', 'latestWeekResetHistory',
+    'has_unread_history', 'hasUnreadHistory',
+  ]
+  if (!knownKeys.some((key) => Object.hasOwn(data, key))) return undefined
+  const arrayOf = (...values) => {
+    for (const value of values) if (Array.isArray(value)) return value
+    return []
+  }
+  const expireList = (rows) => rows
+    .map((row) => {
+      const raw = row !== null && typeof row === 'object'
+        ? row.expire_at ?? row.expireAt ?? row.expires_at ?? row.expiresAt
+        : row
+      const ms = toEpochMs(looseNumber(raw))
+      return ms > 0 ? ms : undefined
+    })
+    .filter((value) => value !== undefined)
+    .sort((a, b) => a - b)
+  const usedAt = (row) => {
+    if (row === null || row === undefined) return null
+    const raw = typeof row === 'object' ? row.used_at ?? row.usedAt : row
+    const ms = toEpochMs(looseNumber(raw))
+    return ms > 0 ? ms : null
+  }
+  const fiveHistory = data.latest_five_hour_reset_history ?? data.latestFiveHourResetHistory ?? data.fiveHour?.lastUsedAt ?? null
+  const weekHistory = data.latest_week_reset_history ?? data.latestWeekResetHistory ?? data.week?.lastUsedAt ?? null
+  return {
+    fiveHour: {
+      available: expireList(arrayOf(
+        data.available_five_hour_resets,
+        data.availableFiveHourResets,
+        data.fiveHour?.available,
+        data.five_hour?.available,
+      )),
+      lastUsedAt: usedAt(fiveHistory),
+    },
+    week: {
+      available: expireList(arrayOf(
+        data.available_week_resets,
+        data.availableWeekResets,
+        data.week?.available,
+      )),
+      lastUsedAt: usedAt(weekHistory),
+    },
+    hasUnreadHistory: (data.has_unread_history ?? data.hasUnreadHistory) === true,
+  }
+}
+
+/**
+ * 查询官方「主动重置额度」剩余次数与过期时间（只读，不消耗机会）。
+ *
+ * 官方 `GET /api/v1/coding-plan/reset/status` 需要两份凭据：
+ * - `Authorization: Bearer <zcode_jwt>`（重置服务登录态）
+ * - `X-Bigmodel-Authorization: <bigmodel_access_token>`（编程套餐凭据）
+ *
+ * 缺 BigModel 凭据时返回 `{ok:false,reason:'missing_bigmodel_credential'}`，
+ * 让 UI 只把重置区降级，不影响 5 小时/每周额度展示。
+ */
+export async function fetchCodingPlanResetStatus(credential, fetchImpl = globalThis.fetch) {
+  const token = typeof credential?.zcode_jwt === 'string' ? credential.zcode_jwt.trim() : ''
+  if (token.length === 0) return { ok: false, reason: 'missing_login', error: '缺少 ZCode 登录凭据，请先重新登录' }
+  const access = typeof credential?.bigmodel_access_token === 'string' ? credential.bigmodel_access_token.trim() : ''
+  if (access.length === 0) {
+    return { ok: false, reason: 'missing_bigmodel_credential', error: '当前账号缺少 BigModel 访问凭据，无法查询主动重置次数' }
+  }
+  const headers = buildZcodeHeaders(credential, {
+    json: false,
+    authorization: `Bearer ${token}`,
+    appVersion: zcodeVersionGatedAppVersion(credential),
+  })
+  headers['X-Bigmodel-Authorization'] = access
+  headers['Bigmodel-Target-Type'] = 'PERSONAL'
+  let response
+  try {
+    response = await fetchWithTimeout(fetchImpl, `${ZCODE_CODING_PLAN_RESET_URL}/status`, { method: 'GET', headers }, 15_000)
+  } catch (error) {
+    return { ok: false, reason: 'network', error: `重置额度查询网络失败：${error instanceof Error ? error.message : String(error)}` }
+  }
+  let payload
+  try {
+    payload = await response.json()
+  } catch {
+    return { ok: false, reason: 'invalid_response', error: `重置额度查询返回了无法解析的响应（HTTP ${response.status}）` }
+  }
+  if (!response.ok || !isUpstreamOk(payload)) {
+    return { ok: false, reason: 'upstream', error: upstreamMessage(payload, response.status, '重置额度查询失败') }
+  }
+  const normalized = normalizeResetStatus(payload)
+  if (normalized === undefined) return { ok: false, reason: 'invalid_response', error: '重置额度响应格式无法识别' }
+  return { ok: true, ...normalized }
 }
 
 /**

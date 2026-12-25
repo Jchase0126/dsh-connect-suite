@@ -4,14 +4,34 @@
 
 ## [Unreleased]
 
+暂无未发布改动。
+
+## [1.1.0] — 2026-12-26
+
+本次发布在整合包中补齐 ZCode 账号面板的官方实时额度、主动重置只读状态与 Start Plan 预览；原有账号池、余额桶、赠送活动探测/领取与自动选号链路保持不变。
+
+### 新增
+
+- **5 小时 / 每周实时额度**：新增 `GET /api/zcode-start-plan/usage?id=<账号>`，读取官方 `monitor/usage/quota/limit`。每个账号卡片独立显示 5 小时额度、每周额度（以及上游返回的其他窗口）的剩余比例、剩余/总量、重置日期与倒计时；额度失败、字段缺失或重置状态缺凭据时只降级对应区块，不阻塞其他功能。
+- **主动重置只读状态**：读取官方 `coding-plan/reset/status`，分别展示 5 小时/每周可用次数、每次机会的过期时间与相对倒计时、上次使用时间和未读重置记录。**只读展示，不会调用 `/reset/use` 或消耗机会。**
+- **Start Plan 体验套餐预览**：展开“赠送额度”探测时同时读取 `client/configs.startPlanPreview`，展示套餐名、只读 `planId` 及官方下发的权益（模型名/额度/周期）。与可领取活动分开展示；活动探测失败时仍尽量保留预览。
+- **协议与回归测试**：新增 `vendor/zcode-startplan/tests/usage-quota.test.mjs`（11 项）与 `client-panel.test.mjs` 的 12 项 UI 用例；补充 `/claimable` 的 `startPlan` 透传与 `/usage` 路由注册回归。整套 ZCode 离线测试由 346 项增至 370 项。
+
+### 使用说明
+
+- 实时额度/主动重置在原有凭据基础上按需查询，界面显示的是上游返回值；`percentage` 是已用占比，面板展示的是换算后的剩余比例。
+- 主动重置状态需要账号同时具备 `zcode_jwt` 与 `bigmodel_access_token`；缺少后者时仅该区块提示降级。插件不会替用户执行主动重置。
+- Start Plan 预览是服务端下发的体验套餐资格/权益目录，不等同于营销活动列表；实际可领取的赠送计划仍以上方探测结果、`/claim` 调用及账号余额桶为准。
+
 ### 修复
 
 - **AutoClaw 管理工具输出**：`autoclaw_manage` 现在返回无损 JSON，不再因运行时快照中的 `undefined` 字段被 DSH 拒绝（`returned invalid output: value is not lossless JSON`）。新增 `tests/autoclaw-tool-output.test.mjs` 回归测试。
-- **真实桌面 DSH 验证**：在 Windows 桌面 DSH 0.3.0-rc.5 的 `desktop` profile 中以本地 `link:` 安装，确认旧两个插件已移除、`autoclaw_manage status` 与 `zcode_start_plan_status` 均正常返回。
 
 ### 验证
 
-- `npm run verify`：19/19 通过。
+- `npm run verify`：根工程静态检查通过，19/19 测试通过；`client.js` 生成物与两个 vendor 源码一致。
+- `npm run test:upstream:zcode`：370/370 通过（含离线协议/路由/组件用例）。
+- 本版本新增能力使用官方协议形状与模拟上游回归验证；尚未连接真实 ZCode 账号在线验收，详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
 ## [1.0.0] — 2026-12-25
 

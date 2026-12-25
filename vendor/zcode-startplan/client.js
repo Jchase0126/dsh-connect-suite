@@ -183,6 +183,26 @@ window.__ModuleLoader__.load({
       .zsp-token-card{display:flex;flex-direction:column;gap:6px;border:1px solid var(--dsw-alias-state-success-primary);border-radius:8px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;min-width:0}
       .zsp-token-value{font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:12px;line-height:18px;user-select:all;word-break:break-all;background:var(--dsw-alias-bg-layer-2);border-radius:4px;padding:3px 8px}
       .zsp-empty{display:flex;flex-direction:column;gap:8px;align-items:flex-start;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;padding:14px 12px}
+      /* ── 官方实时额度 / 主动重置 / Start Plan 预览（1.1.0）────────────── */
+      /* 不复用 .zsp-bar：实时额度是独立只读区块，避免与账号余额桶的测试断言耦合。 */
+      .zsp-usage{display:flex;flex-direction:column;gap:6px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:8px;min-width:0}
+      .zsp-usage-head{justify-content:space-between}
+      .zsp-usage-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+      .zsp-usage-limit{display:flex;flex-direction:column;gap:3px;min-width:0}
+      .zsp-usage-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+      .zsp-usage-label{font-size:12px;font-weight:600;min-width:74px}
+      .zsp-usage-pct{font-size:12px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+      .zsp-usage-pct[data-low=true]{color:var(--dsw-alias-label-danger)}
+      .zsp-usage-bar{height:5px;border-radius:3px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;width:100%}
+      .zsp-usage-bar>span{display:block;height:100%;background:var(--dsw-alias-state-business-primary)}
+      .zsp-usage-bar[data-low=true]>span{background:var(--dsw-alias-label-danger)}
+      .zsp-usage-detail{font-size:11px;line-height:17px}
+      .zsp-reset{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px;min-width:0}
+      .zsp-reset-group{display:flex;flex-direction:column;gap:1px;min-width:0}
+      .zsp-reset-count{font-size:12px;color:var(--dsw-alias-label-secondary)}
+      .zsp-reset-expiry{font-size:11px;line-height:17px;padding-left:10px}
+      .zsp-startplan{display:flex;flex-direction:column;gap:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);padding:7px 9px;min-width:0;margin-top:2px}
+      .zsp-startplan-entitlement{font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary);word-break:break-word}
       .zsp-quotafield{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
       .zsp-quota-input{font:inherit;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:2px 8px;width:130px}
       .zsp-quota-input:focus-visible{outline:none;border-color:var(--dsw-alias-state-business-primary)}
@@ -343,6 +363,250 @@ window.__ModuleLoader__.load({
       const days = Math.floor(hours / 24)
       const restHours = hours % 24
       return restHours === 0 ? `${days} 天后` : `${days} 天 ${restHours} 小时后`
+    }
+
+    /** 额度窗口的显示顺序与名称：官方 unit=3 → 5 小时，unit=6 → 每周。 */
+    function quotaLimitMeta(limit) {
+      const type = typeof limit?.type === 'string' ? limit.type.toUpperCase() : ''
+      const unit = Number(limit?.unit)
+      if (type === 'TOKENS_LIMIT' && unit === 3) return { key: 'five-hour', label: '5 小时额度', rank: 0 }
+      if (type === 'TOKENS_LIMIT' && unit === 6) return { key: 'weekly', label: '每周额度', rank: 1 }
+      if (type === 'TIME_LIMIT' && unit === 5) return { key: 'monthly-tools', label: '每月工具调用', rank: 2 }
+      if (type === 'TOKENS_LIMIT') return { key: `tokens-${unit}`, label: `Token 额度（单位 ${Number.isFinite(unit) ? unit : '?'}）`, rank: 3 }
+      if (type === 'TIME_LIMIT') return { key: `time-${unit}`, label: `次数额度（单位 ${Number.isFinite(unit) ? unit : '?'}）`, rank: 3 }
+      return { key: `other-${type || 'unknown'}`, label: '其他额度', rank: 4 }
+    }
+
+    function formatQuotaAmount(value, limit) {
+      if (value === null || value === undefined || value === '') return '—'
+      const n = Number(value)
+      if (!Number.isFinite(n)) return '—'
+      return String(limit?.type ?? '').toUpperCase() === 'TIME_LIMIT'
+        ? Math.round(n).toLocaleString()
+        : formatTokens(n)
+    }
+
+    function usageRemainingPercent(limit) {
+      if (Number.isFinite(limit?.remainingPercent)) {
+        return Math.max(0, Math.min(100, limit.remainingPercent))
+      }
+      if (Number.isFinite(limit?.percentage)) {
+        return Math.max(0, Math.min(100, 100 - limit.percentage))
+      }
+      const total = Number(limit?.number)
+      if (!Number.isFinite(total) || total <= 0) return null
+      if (Number.isFinite(limit?.remaining)) {
+        return Math.max(0, Math.min(100, (limit.remaining / total) * 100))
+      }
+      if (Number.isFinite(limit?.usage)) {
+        return Math.max(0, Math.min(100, ((total - limit.usage) / total) * 100))
+      }
+      return null
+    }
+
+    function formatQuotaClock(ms) {
+      const n = Number(ms)
+      if (!Number.isFinite(n) || n <= 0) return ''
+      return formatEffective(n)
+    }
+
+    /**
+     * 一条官方实时额度窗口（只读）。与账号余额桶分开展示：
+     * 这里是上游按 5 小时/周给出的实时配额，余额桶是池子自己记录的赠送/订阅额度。
+     */
+    function UsageLimitRow(props) {
+      const { limit } = props
+      const meta = quotaLimitMeta(limit)
+      const remainingPercent = usageRemainingPercent(limit)
+      const numeric = (value) => {
+        if (value === null || value === undefined || value === '') return null
+        const n = Number(value)
+        return Number.isFinite(n) ? n : null
+      }
+      const total = numeric(limit?.number)
+      const used = numeric(limit?.usage ?? limit?.currentValue)
+      const explicitRemaining = numeric(limit?.remaining)
+      const remaining = explicitRemaining !== null
+        ? explicitRemaining
+        : total !== null && used !== null
+          ? Math.max(0, total - used)
+          : null
+      const low = remainingPercent !== null && remainingPercent <= 10
+      const resetAt = numeric(limit?.nextResetTime)
+      const amounts = total !== null && total > 0
+        ? `剩余 ${formatQuotaAmount(remaining, limit)} / ${formatQuotaAmount(total, limit)}`
+        : remaining !== null
+          ? `剩余 ${formatQuotaAmount(remaining, limit)}`
+          : '上游未返回总量数字'
+      return h(
+        'div',
+        { className: 'zsp-usage-limit', 'data-quota-kind': meta.key },
+        h(
+          'div',
+          { className: 'zsp-usage-line' },
+          h('span', { className: 'zsp-usage-label' }, meta.label),
+          remainingPercent === null
+            ? h('span', { className: 'zsp-muted' }, '剩余比例未知')
+            : h('span', { className: 'zsp-usage-pct', 'data-low': low }, `剩余 ${Math.round(remainingPercent)}%`),
+          remainingPercent === null
+            ? null
+            : h('span', { className: 'zsp-muted', style: { fontSize: '11px' } }, `已用 ${Math.round(100 - remainingPercent)}%`),
+        ),
+        remainingPercent === null
+          ? null
+          : h('div', { className: 'zsp-usage-bar', 'data-low': low },
+              h('span', { style: { width: `${remainingPercent}%` } })),
+        h(
+          'span',
+          { className: 'zsp-muted zsp-usage-detail' },
+          `${amounts}${resetAt !== null && resetAt > 0
+            ? ` · 重置时间 ${formatQuotaClock(resetAt)}（${formatRemaining(resetAt)}）`
+            : ' · 重置时间未知'}`,
+        ),
+      )
+    }
+
+    /** 主动重置机会的只读状态：次数、每个机会的过期时间、上次使用时间。 */
+    function ResetStatusBlock(props) {
+      const { reset } = props
+      if (reset === undefined || reset?.loading === true) {
+        return h('div', { className: 'zsp-reset' },
+          h('span', { className: 'zsp-muted' }, '主动重置次数加载中…'))
+      }
+      if (reset?.ok !== true) {
+        return h('div', { className: 'zsp-reset' },
+          h('span', { className: 'zsp-usage-title' }, '主动重置'),
+          h('span', { className: 'zsp-muted', 'data-reset-error': 'true' },
+            reset?.error ?? '主动重置状态不可用'))
+      }
+      const now = Date.now()
+      const groups = [
+        { key: 'fiveHour', label: '5 小时额度' },
+        { key: 'week', label: '每周额度' },
+      ]
+      return h(
+        'div',
+        { className: 'zsp-reset', 'data-reset-status': 'true' },
+        h('div', { className: 'zsp-usage-line' },
+          h('span', { className: 'zsp-usage-title' }, '主动重置'),
+          h('span', { className: 'zsp-muted', style: { fontSize: '11px' } }, '只读查询，不会消耗机会')),
+        groups.map(({ key, label }) => {
+          const info = reset[key] ?? {}
+          const available = (Array.isArray(info.available) ? info.available : [])
+            .filter((ms) => Number.isFinite(ms) && ms > now)
+          const lastUsedAt = Number(info.lastUsedAt)
+          return h(
+            'div',
+            { key, className: 'zsp-reset-group', 'data-reset-kind': key },
+            h('span', { className: 'zsp-reset-count' },
+              `${label}：可用 ${available.length} 次`),
+            available.map((ms, index) =>
+              h('span', { key: `${ms}-${index}`, className: 'zsp-muted zsp-reset-expiry' },
+                `第 ${index + 1} 次 · ${formatQuotaClock(ms)} 过期（${formatRemaining(ms, now)}）`)),
+            Number.isFinite(lastUsedAt) && lastUsedAt > 0
+              ? h('span', { className: 'zsp-muted zsp-reset-expiry' },
+                  `上次使用：${formatQuotaClock(lastUsedAt)}`)
+              : h('span', { className: 'zsp-muted zsp-reset-expiry' }, '上次使用：暂无记录'),
+          )
+        }),
+        reset.hasUnreadHistory === true
+          ? h('span', { className: 'zsp-muted', style: { fontSize: '11px' } }, '上游标记：有未读的重置记录')
+          : null,
+      )
+    }
+
+    /** 面板账号卡里的官方实时额度 + 主动重置状态。 */
+    function UsageStatusBlock(props) {
+      const { usage } = props
+      if (usage === undefined || usage?.loading === true) {
+        return h('div', { className: 'zsp-usage', 'data-usage-status': 'loading' },
+          h('span', { className: 'zsp-muted' }, '实时额度与主动重置查询中…'))
+      }
+      if (usage?.ok !== true) {
+        return h('div', { className: 'zsp-usage', 'data-usage-status': 'error' },
+          h('span', { className: 'zsp-usage-title' }, '实时额度'),
+          h('span', { className: 'zsp-error' }, usage?.error ?? '实时额度查询失败'))
+      }
+      const quota = usage.quota
+      const rawLimits = quota?.ok === true && Array.isArray(quota.limits) ? quota.limits : []
+      const limits = rawLimits
+        .map((limit) => ({ limit, meta: quotaLimitMeta(limit) }))
+        .sort((a, b) => a.meta.rank - b.meta.rank)
+      const fetchedAt = Number(quota?.fetchedAt)
+      return h(
+        'div',
+        { className: 'zsp-usage', 'data-usage-status': quota?.ok === true ? 'ready' : 'partial' },
+        h(
+          'div',
+          { className: 'zsp-usage-line zsp-usage-head' },
+          h('span', { className: 'zsp-usage-title' }, '实时额度'),
+          h('span', { className: 'zsp-muted', style: { fontSize: '11px' } },
+            Number.isFinite(fetchedAt) && fetchedAt > 0 ? `更新于 ${formatQuotaClock(fetchedAt)}` : '官方额度接口'),
+        ),
+        quota?.ok !== true
+          ? h('span', { className: 'zsp-error' }, quota?.error ?? '实时额度查询失败')
+          : limits.length === 0
+            ? h('span', { className: 'zsp-muted' }, '上游未返回额度窗口')
+            : limits.map(({ limit, meta }) => h(UsageLimitRow, { key: meta.key, limit })),
+        h(ResetStatusBlock, { reset: usage.reset }),
+      )
+    }
+
+    function startPlanPeriodLabel(period) {
+      const labels = {
+        daily: '每日',
+        weekly: '每周',
+        monthly: '每月',
+        quarterly: '每季度',
+        yearly: '每年',
+        annual: '每年',
+        lifetime: '长期',
+        forever: '长期',
+        once: '一次性',
+        one_time: '一次性',
+      }
+      return labels[period] ?? (typeof period === 'string' ? period : '')
+    }
+
+    /**
+     * Start Plan 体验套餐预览（来自 client/configs）。只是服务端下发的套餐信息，
+     * 不等同于可领取的赠送活动；可领活动与领取按钮仍由现有 /claimable + /claim 闭环负责。
+     */
+    function StartPlanPreview(props) {
+      const { preview } = props
+      if (preview === null || typeof preview !== 'object' || typeof preview.planId !== 'string' || preview.planId.length === 0) {
+        return null
+      }
+      const entitlements = Array.isArray(preview.entitlements) ? preview.entitlements : []
+      return h(
+        'div',
+        { className: 'zsp-startplan', 'data-start-plan': preview.planId },
+        h(
+          'div',
+          { className: 'zsp-usage-line' },
+          h('span', { className: 'zsp-usage-title' }, 'Start Plan 体验套餐'),
+          typeof preview.name === 'string' && preview.name.length > 0
+            ? h('span', { className: 'zsp-chip' }, preview.name)
+            : null,
+          h('code', { className: 'zsp-plan-id' }, preview.planId),
+        ),
+        entitlements.length === 0
+          ? h('span', { className: 'zsp-muted zsp-usage-detail' }, '服务端未列出权益明细')
+          : entitlements.map((item, index) => {
+              const period = startPlanPeriodLabel(item?.period)
+              const rawAmount = item?.grantUnits
+              const amount = rawAmount === null || rawAmount === undefined || rawAmount === '' ? NaN : Number(rawAmount)
+              const amountText = Number.isFinite(amount) ? formatTokens(amount) : '—'
+              const unit = typeof item?.unitType === 'string' && item.unitType.length > 0 ? ` ${item.unitType}` : ''
+              return h(
+                'span',
+                { key: `${item?.meter ?? 'meter'}-${index}`, className: 'zsp-startplan-entitlement' },
+                `${typeof item?.showName === 'string' ? item.showName : '权益'}：${period ? `${period} ` : ''}${amountText}${unit}${typeof item?.meter === 'string' && item.meter.length > 0 ? ` · ${item.meter}` : ''}`,
+              )
+            }),
+        h('span', { className: 'zsp-muted zsp-usage-detail' },
+          '这是服务端下发的体验套餐信息；可领取的赠送活动以上方探测结果为准，领取成功后会进入账号余额并在可用时自动参与选号。'),
+      )
     }
 
     /**
@@ -856,6 +1120,7 @@ window.__ModuleLoader__.load({
               probing: false,
               plans,
               sources: data.sources,
+              startPlan: data.startPlan === null || data.startPlan === undefined ? undefined : data.startPlan,
               emptyReason,
               ...(plans.length === 0
                 ? {
@@ -1145,6 +1410,7 @@ window.__ModuleLoader__.load({
                   typeof plans[0]?.grantUnits === 'number'
                     ? h('span', { className: 'zsp-muted' }, `+${plans[0].grantUnits.toLocaleString()} ${plans[0].unitType ?? ''}`.trim())
                     : null,
+                  h(StartPlanPreview, { preview: slot.startPlan }),
                   slot.probing === true
                     ? h('span', { className: 'zsp-muted' }, '探测中…')
                     : plans.length > 1
@@ -1345,7 +1611,7 @@ window.__ModuleLoader__.load({
      * 按钮只有两个：「使用」（置顶，下次请求即用它）与「删除」。
      */
     function AccountCard(props) {
-      const { account, balance, busy, modelListVisible, onToggleModelList, confirmId, setConfirmId, onRemove, onRename, onResetLimit } = props
+      const { account, balance, usage, busy, modelListVisible, onToggleModelList, confirmId, setConfirmId, onRemove, onRename, onResetLimit } = props
       /** Host 下发的是 `modelRateLimits` 对象（model → resetAt），摊平成 chips。 */
       const limited = Object.entries(account.modelRateLimits ?? {})
         .map(([model, resetAt]) => ({ model, resetAt }))
@@ -1482,6 +1748,7 @@ window.__ModuleLoader__.load({
                   ),
                 )
             : h('span', { className: 'zsp-error' }, balance.error ?? '余额查询失败'),
+        h(UsageStatusBlock, { usage }),
         h(
           'div',
           { className: 'zsp-actions' },
@@ -2213,6 +2480,8 @@ window.__ModuleLoader__.load({
       /** 一次性成功提示（清除限流之类「做完要说一声」的操作，1.0.2）。 */
       const [notice, setNotice] = useState(undefined)
       const [balances, setBalances] = useState({})
+      /** accountId → { loading, ok, quota, reset, error }：官方实时额度 + 主动重置状态。 */
+      const [usages, setUsages] = useState({})
       const [busy, setBusy] = useState(false)
       const [confirmId, setConfirmId] = useState(undefined)
       const [distKeys, setDistKeys] = useState(undefined)
@@ -2257,6 +2526,9 @@ window.__ModuleLoader__.load({
             }
           }
           setBalances(seeded)
+          const seededUsage = {}
+          for (const item of accounts) seededUsage[item.id] = { loading: true }
+          setUsages(seededUsage)
           /** 并行补拉（每账号独立 fetch，单账号失败/超时不拖累其他）。 */
           for (const item of accounts) {
             if (item.balance !== null && item.balance !== undefined) continue
@@ -2276,6 +2548,29 @@ window.__ModuleLoader__.load({
                 setBalances((prev) => ({
                   ...prev,
                   [item.id]: { ok: false, error: caught instanceof Error ? caught.message : String(caught) },
+                }))
+              })
+          }
+          /**
+           * 实时额度与主动重置同样按账号懒加载：只读 /usage，不阻塞账号卡片。
+           * 失败只影响该账号自己的实时额度区块，余额与领取功能保持可用。
+           */
+          for (const item of accounts) {
+            void fetch(`${API}/usage?id=${encodeURIComponent(item.id)}`)
+              .then(async (response) => {
+                const data = await response.json().catch(() => ({}))
+                if (!response.ok || data?.ok !== true) {
+                  throw new Error(typeof data?.error === 'string' ? data.error : `HTTP ${response.status}`)
+                }
+                setUsages((prev) => ({
+                  ...prev,
+                  [item.id]: { loading: false, ok: true, quota: data.quota, reset: data.reset },
+                }))
+              })
+              .catch((caught) => {
+                setUsages((prev) => ({
+                  ...prev,
+                  [item.id]: { loading: false, ok: false, error: caught instanceof Error ? caught.message : String(caught) },
                 }))
               })
           }
@@ -2409,6 +2704,7 @@ window.__ModuleLoader__.load({
                   key: account.id,
                   account,
                   balance: balances[account.id],
+                  usage: usages[account.id],
                   busy,
                   modelListVisible: account.modelListVisible !== false,
                   onToggleModelList: (visible) => void act('/model-list-visible', { id: account.id, visible }),

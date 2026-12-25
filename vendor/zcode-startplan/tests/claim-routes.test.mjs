@@ -111,11 +111,19 @@ const marketingTouchBody = {
 }
 
 /** 假上游：按 URL 分发，并记录 captcha 头，供断言「每个 plan 都重新 mint」。 */
-function makeUpstream({ claimCodes = [0, 0], captchaFails = false } = {}) {
-  const calls = { claim: [], captchaHeaders: [], touch: 0, report: 0, confirms: [] }
+function makeUpstream({ claimCodes = [0, 0], captchaFails = false, startPlanPreview = null } = {}) {
+  const calls = { claim: [], captchaHeaders: [], touch: 0, report: 0, confirms: [], configs: 0 }
   let claimIndex = 0
   const fetchImpl = async (url, init = {}) => {
     const target = String(url)
+    if (target.includes('/client/configs')) {
+      calls.configs += 1
+      const configs = startPlanPreview === null ? {} : { startPlanPreview }
+      return new Response(JSON.stringify({ code: 0, data: { configs } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     if (target.includes('/event/report')) {
       calls.report += 1
       return new Response(JSON.stringify({ code: 0 }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -169,9 +177,9 @@ async function withGlobalFetch(fetchImpl, fn) {
   }
 }
 
-function buildRoutes(client) {
+function buildRoutes(client, poolImpl = pool) {
   return makeManageRoutes({
-    pool,
+    pool: poolImpl,
     client,
     fetchBalance: async () => undefined,
     settings: {},
@@ -194,6 +202,39 @@ test('/claimable: 走官方 marketing/touch 发现端点，返回投放按钮里
     'priority 降序',
   )
   assert.equal(res.body.plans[0].campaignId, 'camp-high', 'campaignId 供 action 上报')
+  assert.equal(calls.configs, 1, '同一次探测会顺带读取 client/configs')
+  assert.equal(res.body.startPlan, null, '服务端未下发体验套餐时明确给 null，不伪造预览')
+})
+
+test('/claimable: 返回 client/configs 的 Start Plan 预览，与营销活动列表并列且不混入计划', async () => {
+  const preview = {
+    planId: 'start-plan-preview-id',
+    name: 'Start Plan',
+    entitlements: [
+      { grantUnits: 300_000_000, meter: 'tokens', period: 'monthly', showName: 'GLM-5.3-Flash', unitType: 'tokens' },
+    ],
+  }
+  const { fetchImpl, client, calls } = makeUpstream({ startPlanPreview: preview })
+  /**
+   * `fetchClientConfigs` 会按 JWT 缓存成功结果（真实插件避免重复打配置接口），
+   * 所以这里换一个独立 JWT，避免命中上一条「无预览」用例留下的缓存。
+   */
+  const poolWithFreshJwt = {
+    ...pool,
+    list: (options) => pool.list(options).map((entry) => ({
+      ...entry,
+      ...(entry.credential === undefined ? {} : { credential: { ...entry.credential, zcode_jwt: 'ZCODE_JWT_WITH_START_PLAN' } }),
+    })),
+  }
+  const routes = buildRoutes(client, poolWithFreshJwt)
+  const res = await withGlobalFetch(fetchImpl, () => call(routes, '/api/zcode-start-plan/claimable', { url: '/api/zcode-start-plan/claimable?id=acc-1' }))
+
+  assert.equal(res.status, 200)
+  assert.equal(res.body.ok, true)
+  assert.equal(calls.configs, 1)
+  assert.deepEqual(res.body.startPlan, preview, '只透传官方预览字段')
+  assert.deepEqual(res.body.plans.map((plan) => plan.planId), ['plan-high', 'plan-low'], '预览不是营销活动，不混进可领取列表')
+  assert.equal(calls.claim.length, 0, '读取预览不会触发领取')
 })
 
 /**

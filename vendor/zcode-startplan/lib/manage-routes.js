@@ -25,6 +25,9 @@ import {
   fetchClaimablePlans,
   fetchClaimedPlans,
   fetchClaimedPlanIds,
+  fetchCodingPlanResetStatus,
+  fetchQuotaLimits,
+  fetchStartPlanPreview,
   claimPlan,
   reportActivation,
   reportMarketingAction,
@@ -175,6 +178,9 @@ export function riskBlockedOfEntry(entry) {
  * @param {{
  *   pool: import('./pool.js').AccountPool,
  *   fetchBalance?: (credential: any) => Promise<any>,
+ *   fetchQuotaLimits?: (credential: any) => Promise<any>,
+ *   fetchResetStatus?: (credential: any) => Promise<any>,
+ *   fetchStartPlanPreview?: (credential: any) => Promise<any>,
  *   client?: { mintCaptcha?: () => Promise<{ param: string, region: string }> },
  *   probeCaptcha?: () => Promise<{ mode?: string, debugPort?: number, reachable: boolean, reason?: string }>,
  *   log?: (message: string) => void,
@@ -715,6 +721,41 @@ export function makeManageRoutes(deps) {
     }
   }
 
+  /**
+   * 单账号官方实时额度 + 主动重置状态（只读）。
+   *
+   * 两块数据独立容错：额度接口失败时仍尽量返回重置次数，反之亦然；
+   * 任何响应都不包含凭据。只查询 `/reset/status`，绝不自动调用 `/reset/use`。
+   */
+  const usageHandler = async (req, res) => {
+    const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id')?.trim() ?? ''
+    const entry = id.length > 0 ? pool.list({ withCredentials: true }).find((item) => item.id === id) : undefined
+    if (entry === undefined) {
+      writeJson(res, 404, { ok: false, error: `账号不存在：${id}` })
+      return
+    }
+    const quotaFn = typeof deps.fetchQuotaLimits === 'function' ? deps.fetchQuotaLimits : fetchQuotaLimits
+    const resetFn = typeof deps.fetchResetStatus === 'function' ? deps.fetchResetStatus : fetchCodingPlanResetStatus
+    const [quota, reset] = await Promise.all([
+      Promise.resolve()
+        .then(() => quotaFn(entry.credential))
+        .then((result) => {
+          if (result !== null && typeof result === 'object' && Array.isArray(result.limits)) {
+            return { ok: true, limits: result.limits, ...(Number.isFinite(result.fetchedAt) ? { fetchedAt: result.fetchedAt } : {}) }
+          }
+          return { ok: false, error: typeof result?.error === 'string' ? result.error : '上游未返回有效额度数据' }
+        })
+        .catch((error) => ({ ok: false, error: messageOf(error) })),
+      Promise.resolve()
+        .then(() => resetFn(entry.credential))
+        .then((result) => (result !== null && typeof result === 'object'
+          ? result
+          : { ok: false, reason: 'invalid_response', error: '重置额度查询未返回有效结果' }))
+        .catch((error) => ({ ok: false, reason: 'failed', error: messageOf(error) })),
+    ])
+    writeJson(res, 200, { ok: true, id, quota, reset })
+  }
+
   /** 启用 / 停用。 */
   const setEnabledHandler = async (req, res) => {
     const body = (await readJsonBody(req)) ?? {}
@@ -873,6 +914,11 @@ export function makeManageRoutes(deps) {
       writeJson(res, 200, { ok: true, plans: [] })
       return
     }
+    const previewFn = typeof deps.fetchStartPlanPreview === 'function' ? deps.fetchStartPlanPreview : fetchStartPlanPreview
+    /** 体验套餐预览独立于活动发现：即使活动接口失败，也尽量把 Start Plan 带给面板。 */
+    const startPlanPromise = Promise.resolve()
+      .then(() => previewFn(entry.credential))
+      .catch(() => undefined)
     try {
       /** 活动发现走 marketing/touch（官方同款）；补活跃上报无害且与官方启动行为一致。 */
       await reportActivation?.(entry.credential)
@@ -898,6 +944,7 @@ export function makeManageRoutes(deps) {
             ? fetchClaimedPlanIds(entry.credential).then((ids) => new Map([...ids].map((planId) => [planId, { plan_id: planId, claimed: true, pending: false }])))
             : Promise.resolve(new Map()),
       ])
+      const startPlanPreview = await startPlanPromise
       const merged = new Map()
       for (const plan of plans) {
         const record = claimed.get(plan.planId)
@@ -933,9 +980,16 @@ export function makeManageRoutes(deps) {
         ok: true,
         plans: list,
         sources: { campaign: plans.length, records: claimed.size },
+        startPlan: startPlanPreview === undefined ? null : startPlanPreview,
       })
     } catch (error) {
-      writeJson(res, 200, { ok: false, plans: [], error: messageOf(error) })
+      const startPlanPreview = await startPlanPromise
+      writeJson(res, 200, {
+        ok: false,
+        plans: [],
+        error: messageOf(error),
+        startPlan: startPlanPreview === undefined ? null : startPlanPreview,
+      })
     }
   }
 
@@ -1294,6 +1348,7 @@ export function makeManageRoutes(deps) {
     { kind: 'exact', path: `${MANAGE_PREFIX}/summary`, handler: guard(summaryHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/routing`, handler: guard(routingHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/balance`, handler: guard(balanceHandler) },
+    { kind: 'exact', path: `${MANAGE_PREFIX}/usage`, handler: guard(usageHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/set-enabled`, handler: guard(setEnabledHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/remove`, handler: guard(removeHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/reset-limits`, handler: guard(resetLimitsHandler) },

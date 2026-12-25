@@ -46,6 +46,12 @@ export const ZCODE_MARKETING_TOUCH_URL = `${ZCODE_ORIGIN}/api/v1/marketing/touch
 /** 领取活动（需要 Authorization + 一次性 captcha）。 */
 export const ZCODE_BILLING_CLAIM_URL = `${ZCODE_ORIGIN}/api/v1/zcode-plan/billing/claim`
 
+/** 官方编程套餐实时额度（5 小时 / 每周 / 工具月额度）。 */
+export const ZCODE_QUOTA_LIMIT_URL = `${ZCODE_ORIGIN}/api/monitor/usage/quota/limit`
+
+/** 官方主动重置额度：`/status` 只读查询，`/use` 消耗一次（本插件不自动调用）。 */
+export const ZCODE_CODING_PLAN_RESET_URL = `${ZCODE_ORIGIN}/api/v1/coding-plan/reset`
+
 /** 客户端活跃上报（不补则 preview 恒为空 plans）。 */
 export const ZCODE_EVENT_REPORT_URL = `${ZCODE_ORIGIN}/api/v1/event/report`
 

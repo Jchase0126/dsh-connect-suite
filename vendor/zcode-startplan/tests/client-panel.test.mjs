@@ -157,8 +157,15 @@ function extractFunction(name) {
 
 /** 把抽出来的组件 + 依赖函数拼成一个可执行模块。 */
 function buildPanel() {
-  const helpers = ['formatReset', 'formatEffective', 'autoClaimSeenNote', 'formatPendingUnits', 'formatRemaining', 'formatTokens', 'channelLabel'].map(extractFunction).join('\n')
+  const helpers = [
+    'formatReset', 'formatEffective', 'autoClaimSeenNote', 'formatPendingUnits', 'formatRemaining', 'formatTokens', 'channelLabel',
+    'quotaLimitMeta', 'formatQuotaAmount', 'usageRemainingPercent', 'formatQuotaClock', 'startPlanPeriodLabel',
+  ].map(extractFunction).join('\n')
   const quota = extractFunction('QuotaMeter')
+  const usageLimitRow = extractFunction('UsageLimitRow')
+  const resetStatusBlock = extractFunction('ResetStatusBlock')
+  const usageStatusBlock = extractFunction('UsageStatusBlock')
+  const startPlanPreview = extractFunction('StartPlanPreview')
   const card = extractFunction('AccountCard')
   const claimSection = extractFunction('ClaimSection')
   const totalQuota = extractFunction('TotalQuota')
@@ -178,11 +185,20 @@ function buildPanel() {
     function Toggle() { return h('input', { type: 'checkbox' }) }
     ${helpers}
     ${quota}
+    ${usageLimitRow}
+    ${resetStatusBlock}
+    ${usageStatusBlock}
+    ${startPlanPreview}
     ${card}
     ${claimSection}
     ${totalQuota}
     ${distKeys}
-    return { AccountCard, QuotaMeter, ClaimSection, TotalQuota, DistributionKeysSection, formatEffective, formatPendingUnits, formatRemaining, formatTokens }
+    return {
+      AccountCard, QuotaMeter, ClaimSection, TotalQuota, DistributionKeysSection,
+      UsageLimitRow, ResetStatusBlock, UsageStatusBlock, StartPlanPreview,
+      formatEffective, formatPendingUnits, formatRemaining, formatTokens,
+      quotaLimitMeta, formatQuotaAmount, usageRemainingPercent, formatQuotaClock, startPlanPeriodLabel,
+    }
   `
   // eslint-disable-next-line no-new-func
   const mod = new Function('React', code)(FakeReact)
@@ -1178,4 +1194,242 @@ test('RouteBadge 注册：modelDirectories 走延迟注入 + 每次贡献都有 
   assert.notEqual(injectCallback, null, '找不到 slot 注册的 inject 回调')
   assert.match(injectCallback[1], /try\s*\{/, 'inject 回调体必须是 try 包裹的')
   assert.match(injectCallback[1], /return \{\}/, '失败时返回空 props 而不是抛出')
+})
+
+// ── 实时额度 / 主动重置 / Start Plan 预览（官方 ZCode 额度面板） ──
+
+test('实时额度：5 小时 / 每周 / 月工具窗口映射与排序稳定', () => {
+  const panel = buildPanel()
+  assert.deepEqual(panel.quotaLimitMeta({ type: 'TOKENS_LIMIT', unit: 3 }), { key: 'five-hour', label: '5 小时额度', rank: 0 })
+  assert.deepEqual(panel.quotaLimitMeta({ type: 'TOKENS_LIMIT', unit: 6 }), { key: 'weekly', label: '每周额度', rank: 1 })
+  assert.deepEqual(panel.quotaLimitMeta({ type: 'TIME_LIMIT', unit: 5 }), { key: 'monthly-tools', label: '每月工具调用', rank: 2 })
+  assert.equal(panel.quotaLimitMeta({ type: 'TOKENS_LIMIT', unit: 99 }).label, 'Token 额度（单位 99）')
+  assert.equal(panel.quotaLimitMeta({ type: 'UNKNOWN' }).label, '其他额度')
+  assert.equal(panel.formatQuotaAmount(null, { type: 'TOKENS_LIMIT' }), '—', 'null 不能被 Number(null)=0 伪装成 0')
+  assert.equal(panel.formatQuotaAmount(300_000_000, { type: 'TOKENS_LIMIT' }), '3亿')
+  assert.equal(panel.formatQuotaAmount(80, { type: 'TIME_LIMIT' }), '80')
+  assert.equal(panel.formatQuotaAmount(1234, { type: 'TIME_LIMIT' }), (1234).toLocaleString())
+  assert.equal(panel.usageRemainingPercent({ percentage: 25 }), 75, 'percentage 是已用占比')
+  assert.equal(panel.usageRemainingPercent({ percentage: 130 }), 0, 'clamp 下限')
+  assert.equal(panel.usageRemainingPercent({ remaining: 25, number: 100 }), 25)
+  assert.equal(panel.usageRemainingPercent({ usage: 30, number: 100 }), 70)
+  assert.equal(panel.usageRemainingPercent({ number: 0 }), null)
+})
+
+test('UsageLimitRow: 5 小时窗口显示剩余比例、剩余/总量、重置时间，使用独立进度条类', () => {
+  const panel = buildPanel()
+  const resetAt = Date.now() + 2 * 3_600_000
+  const tree = panel.render(panel.UsageLimitRow({
+    limit: {
+      type: 'TOKENS_LIMIT', unit: 3, number: 1000, usage: 250, currentValue: 260,
+      remaining: 750, percentage: 25, remainingPercent: 75, nextResetTime: resetAt,
+    },
+  }))
+  const text = textOf(tree)
+  assert.match(text, /5 小时额度/)
+  assert.match(text, /剩余 75%/)
+  assert.match(text, /已用 25%/)
+  assert.match(text, /剩余 750 \/ 1000/)
+  assert.match(text, /重置时间 .+后/)
+  const bars = findAll(tree, (node) => node.props?.className === 'zsp-usage-bar')
+  assert.equal(bars.length, 1, '实时额度新进度条不复用旧余额条的 zsp-bar 类')
+  assert.equal(bars[0].children[0].props.style.width, '75%')
+  assert.equal(bars[0].props['data-low'], false)
+  assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-bar').length, 0)
+})
+
+test('UsageLimitRow: 已用 95% 时剩余 5% 标红（不能把已用比例当剩余）', () => {
+  const panel = buildPanel()
+  const tree = panel.render(panel.UsageLimitRow({
+    limit: { type: 'TOKENS_LIMIT', unit: 6, number: 1000, usage: 950, remaining: 50, percentage: 95, nextResetTime: null },
+  }))
+  const text = textOf(tree)
+  assert.match(text, /每周额度/)
+  assert.match(text, /剩余 5%/)
+  assert.match(text, /已用 95%/)
+  assert.match(text, /重置时间未知/)
+  const bar = findAll(tree, (node) => node.props?.className === 'zsp-usage-bar')[0]
+  assert.equal(bar.props['data-low'], true)
+  assert.equal(bar.children[0].props.style.width, '5%')
+  const pct = findAll(tree, (node) => node.props?.className === 'zsp-usage-pct')[0]
+  assert.equal(pct.props['data-low'], true)
+})
+
+test('UsageLimitRow: 字段缺失时显示未知，不把 null 算成 0 剩余，也不输出 NaN/undefined/1970', () => {
+  const panel = buildPanel()
+  const tree = panel.render(panel.UsageLimitRow({
+    limit: { type: 'TOKENS_LIMIT', unit: 6, number: null, usage: null, currentValue: null, remaining: null, percentage: null, nextResetTime: null },
+  }))
+  const text = textOf(tree)
+  assert.match(text, /剩余比例未知/)
+  assert.match(text, /上游未返回总量数字/)
+  assert.match(text, /重置时间未知/)
+  assert.doesNotMatch(text, /NaN|undefined|1970/)
+  assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-usage-bar').length, 0)
+})
+
+test('ResetStatusBlock: 分别展示 5 小时/每周可用次数、每机会过期时间、上次使用，并隐藏已过期机会', () => {
+  const panel = buildPanel()
+  const now = Date.now()
+  const tree = panel.render(panel.ResetStatusBlock({
+    reset: {
+      ok: true,
+      fiveHour: { available: [now + 10 * 60_000, now - 1_000], lastUsedAt: now - 3_600_000 },
+      week: { available: [now + 2 * 86_400_000, now + 3 * 86_400_000], lastUsedAt: null },
+      hasUnreadHistory: true,
+    },
+  }))
+  const text = textOf(tree)
+  assert.match(text, /主动重置/)
+  assert.match(text, /只读查询，不会消耗机会/)
+  assert.match(text, /5 小时额度：可用 1 次/)
+  assert.match(text, /每周额度：可用 2 次/)
+  assert.match(text, /第 1 次 · .+过期（.+后）/)
+  assert.match(text, /第 2 次 · .+过期（.+后）/)
+  assert.equal((text.match(/第 \d 次/g) ?? []).length, 3, '已过期的 5 小时机会不展示')
+  assert.match(text, /上次使用：/)
+  assert.match(text, /上次使用：暂无记录/)
+  assert.match(text, /有未读的重置记录/)
+  const counts = findAll(tree, (node) => node.props?.className === 'zsp-reset-count').map(textOf)
+  assert.deepEqual(counts, ['5 小时额度：可用 1 次', '每周额度：可用 2 次'])
+})
+
+test('ResetStatusBlock: loading 与缺少 BigModel 凭据时只降级本区块', () => {
+  const panel = buildPanel()
+  assert.match(textOf(panel.render(panel.ResetStatusBlock({ reset: undefined }))), /主动重置次数加载中/)
+  const missing = panel.render(panel.ResetStatusBlock({
+    reset: { ok: false, reason: 'missing_bigmodel_credential', error: '当前账号缺少 BigModel 访问凭据' },
+  }))
+  assert.match(textOf(missing), /主动重置/)
+  assert.match(textOf(missing), /缺少 BigModel 访问凭据/)
+  assert.equal(findAll(missing, (node) => node.props?.['data-reset-status'] === 'true').length, 0)
+})
+
+test('UsageStatusBlock: 排序实时额度，额度失败仍显示主动重置，重置失败仍显示额度', () => {
+  const panel = buildPanel()
+  const now = Date.now()
+  const limits = [
+    { type: 'TIME_LIMIT', unit: 5, number: 100, usage: 5, percentage: 5, nextResetTime: now + 86_400_000 },
+    { type: 'TOKENS_LIMIT', unit: 6, number: 1000, usage: 800, percentage: 80, nextResetTime: now + 3 * 86_400_000 },
+    { type: 'TOKENS_LIMIT', unit: 3, number: 500, usage: 100, percentage: 20, nextResetTime: now + 3_600_000 },
+  ]
+  const tree = panel.render(panel.UsageStatusBlock({
+    usage: {
+      ok: true,
+      quota: { ok: true, limits, fetchedAt: now },
+      reset: { ok: false, error: '重置状态暂时不可用' },
+    },
+  }))
+  const text = textOf(tree)
+  assert.ok(text.indexOf('5 小时额度') < text.indexOf('每周额度'))
+  assert.ok(text.indexOf('每周额度') < text.indexOf('每月工具调用'))
+  assert.match(text, /更新于 .+/)
+  assert.match(text, /重置状态暂时不可用/)
+  assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-usage-bar').length, 3)
+  assert.equal(tree.props['data-usage-status'], 'ready', '额度成功时即使重置降级也仍为 ready')
+
+  const quotaFailed = panel.render(panel.UsageStatusBlock({
+    usage: {
+      ok: true,
+      quota: { ok: false, error: '额度服务超时' },
+      reset: { ok: true, fiveHour: { available: [now + 60_000], lastUsedAt: null }, week: { available: [], lastUsedAt: null }, hasUnreadHistory: false },
+    },
+  }))
+  const failedText = textOf(quotaFailed)
+  assert.equal(quotaFailed.props['data-usage-status'], 'partial')
+  assert.match(failedText, /额度服务超时/)
+  assert.match(failedText, /5 小时额度：可用 1 次/)
+  assert.match(failedText, /每周额度：可用 0 次/)
+})
+
+test('UsageStatusBlock: 路由整体失败/加载中/空额度均给出明确状态', () => {
+  const panel = buildPanel()
+  assert.match(textOf(panel.render(panel.UsageStatusBlock({ usage: { loading: true } }))), /查询中/)
+  const routeFailed = panel.render(panel.UsageStatusBlock({ usage: { loading: false, ok: false, error: '账号不存在：x' } }))
+  assert.equal(routeFailed.props['data-usage-status'], 'error')
+  assert.match(textOf(routeFailed), /账号不存在：x/)
+  const empty = panel.render(panel.UsageStatusBlock({
+    usage: { loading: false, ok: true, quota: { ok: true, limits: [] }, reset: { ok: false, reason: 'missing_login', error: '请重新登录' } },
+  }))
+  assert.match(textOf(empty), /上游未返回额度窗口/)
+  assert.match(textOf(empty), /请重新登录/)
+})
+
+test('StartPlanPreview: 展示官方下发的套餐/权益，明确是预览而非可领取活动', () => {
+  const panel = buildPanel()
+  const tree = panel.render(panel.StartPlanPreview({
+    preview: {
+      planId: 'start-plan-preview-1',
+      name: 'Start Plan 体验',
+      entitlements: [
+        { grantUnits: 300_000_000, meter: 'tokens', period: 'monthly', showName: 'GLM-5.3-Flash', unitType: 'tokens' },
+        { grantUnits: 1_000_000, meter: 'credits', period: 'weekly', showName: '周体验包', unitType: '积分' },
+      ],
+    },
+  }))
+  const text = textOf(tree)
+  assert.match(text, /Start Plan 体验套餐/)
+  assert.match(text, /Start Plan 体验/)
+  assert.match(text, /start-plan-preview-1/)
+  assert.match(text, /GLM-5\.3-Flash：每月 3亿 tokens · tokens/)
+  assert.match(text, /周体验包：每周 100万 积分 · credits/)
+  assert.match(text, /体验套餐信息/)
+  assert.match(text, /可领取的赠送活动以上方探测结果为准/)
+  assert.equal(findAll(tree, (node) => node.type === 'button').length, 0, '预览区不应自行放领取按钮')
+  assert.equal(panel.startPlanPeriodLabel('monthly'), '每月')
+  assert.equal(panel.startPlanPeriodLabel('weekly'), '每周')
+  assert.equal(panel.startPlanPeriodLabel('daily'), '每日')
+  assert.equal(panel.startPlanPeriodLabel('lifetime'), '长期')
+  assert.equal(panel.startPlanPeriodLabel('one_time'), '一次性')
+  assert.equal(panel.startPlanPeriodLabel('custom'), 'custom')
+  assert.equal(panel.startPlanPeriodLabel(undefined), '')
+})
+
+test('StartPlanPreview: 官方未返回/形状不完整时不渲染空壳；无权益给占位说明', () => {
+  const panel = buildPanel()
+  assert.equal(panel.render(panel.StartPlanPreview({ preview: null })), null)
+  assert.equal(panel.render(panel.StartPlanPreview({ preview: { planId: '', name: 'x' } })), null)
+  const noEntitlements = panel.render(panel.StartPlanPreview({ preview: { planId: 'plan-empty', name: '', entitlements: [] } }))
+  assert.match(textOf(noEntitlements), /服务端未列出权益明细/)
+  assert.doesNotMatch(textOf(noEntitlements), /undefined|NaN/)
+})
+
+test('AccountCard: 新实时额度区块接在余额区，旧余额条数量不变', () => {
+  const panel = buildPanel()
+  const now = Date.now()
+  const tree = panel.render(panel.AccountCard({
+    account: baseAccount,
+    balance: { ok: true, enterprise: false, remaining: 7_000, total: 10_000, planName: 'GLM-5.3' },
+    usage: {
+      ok: true,
+      quota: {
+        ok: true,
+        fetchedAt: now,
+        limits: [
+          { type: 'TOKENS_LIMIT', unit: 3, number: 1000, usage: 250, percentage: 25, nextResetTime: now + 3_600_000 },
+          { type: 'TOKENS_LIMIT', unit: 6, number: 10_000, usage: 5_000, percentage: 50, nextResetTime: now + 86_400_000 },
+        ],
+      },
+      reset: { ok: true, fiveHour: { available: [], lastUsedAt: null }, week: { available: [now + 86_400_000], lastUsedAt: null }, hasUnreadHistory: false },
+    },
+    modelListVisible: true,
+  }))
+  const text = textOf(tree)
+  assert.match(text, /实时额度/)
+  assert.match(text, /5 小时额度/)
+  assert.match(text, /每周额度/)
+  assert.match(text, /主动重置/)
+  assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-usage-bar').length, 2)
+  assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-bar').length, 1, '余额条与实时额度条互不污染')
+})
+
+test('ClaimSection/Panel 源码：探测结果传入 Start Plan 预览，账号刷新并发拉取 /usage', () => {
+  const claimSrc = extractFunction('ClaimSection')
+  assert.match(claimSrc, /startPlan:\s*(?:data|payload|json)\??\.startPlan/, '探测响应里的 startPlan 要写入本地状态')
+  assert.match(claimSrc, /h\(StartPlanPreview,\s*\{\s*preview:\s*slot\.startPlan\s*\}\)/, 'Start Plan 必须以独立预览渲染')
+  const panelSrc = extractFunction('Panel')
+  assert.match(panelSrc, /fetch\(`\$\{API\}\/usage\?id=\$\{encodeURIComponent\(item\.id\)\}`\)/)
+  assert.match(panelSrc, /setUsages\(\(prev\)\s*=>\s*\(\{[\s\S]{0,120}\[item\.id\]:\s*\{ loading: false, ok: true, quota: data\.quota, reset: data\.reset \}/)
+  assert.match(panelSrc, /usage:\s*usages\[account\.id\]/, '每个账号卡取自己的实时额度状态')
+  assert.match(panelSrc, /const \[usages, setUsages\] = useState\(\{\}\)/)
 })
