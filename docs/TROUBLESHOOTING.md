@@ -1,0 +1,97 @@
+# 排障手册
+
+先按“通用排查”确认是新环境/安装问题，还是某个上游自身的问题。这个整合包只负责把两者装进同一个 Host fiber 和一个浏览器客户端；**它不会改变上游账号的授权、额度规则或远程服务行为**。涉及凭据时请只提供脱敏信息，不要把真实 token、cookie、手机号或完整 profile 发到 issue。
+
+## 通用排查顺序
+
+1. **确认环境和版本**：Windows（AutoClaw 本机凭据读取需要 DPAPI）、Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.5`。在仓库目录运行 `node --version`、`npm run verify`；至少应看到语法/生成物检查通过、`tests` 全部通过。
+2. **确认旧插件已禁用**：同一 profile 中只能启用 `dsh-connect-suite`，不能同时启用原版 `dsh-connect-autoclaw`、`dsh-zcode-startplan` 或两者的旧版本。
+3. **确认 DSH 确实重启过**：安装、升级、本地 `link:` 修改源码、从 zip 覆盖后，重启 DSH 宿主并硬刷新页面（Windows `Ctrl+Shift+R`），确保旧模块没有留在进程或浏览器缓存里。
+4. **确认配置在合并后的两个子树下**：`autoclaw` 与 `zcode`；旧版平铺配置不会自动迁移，见下。
+5. **查看日志定位哪一半出错**：在 DSH 日志/开发者控制台按以下前缀搜索：
+   - Host 侧：`[dsh-connect-suite]`、`connect-suite`、`autoclaw`、`zcode-start-plan`；
+   - 浏览器侧：`[dsh-connect-suite] autoclaw client failed to apply` / `[dsh-connect-suite] zcode client failed to apply`。
+   某半 apply/启动失败按设计不会拖垮另一半，但该半的界面/能力会缺失，日志里的第一条异常通常才是根因。
+6. 如果怀疑是上游行为，再带着脱敏日志去读/提对应上游的 issue；整合层的差异见 [UPSTREAM.md](../UPSTREAM.md)。
+
+## 插件页没有出现整合包/仍出现两套旧面板
+
+- **旧插件冲突**：在 DSH 的插件管理里停用并卸载原版两个插件，清理后重启。原版 id/条目名是 `dsh-connect-autoclaw`、`dsh-zcode-startplan`；整合包包名是 `dsh-connect-suite`，在插件页显示为 **Connect Suite · AutoClaw + ZCode**（fiber 名 `connect-suite`）。只禁用其中一个原版也可能导致图标/工具重复。
+- **安装命令没有落到期望的 profile**：用 `dsh plugin --profile <你的profile> ...` 或 DSH GUI 插件页的“添加插件”确认装到了你实际启动的 profile。如果命令行里的 `dsh` 版本与桌面端不同，优先用你当前 DSH 窗口的插件管理界面。
+- **`dsh plugin add github:...` 失败**：确认仓库已公开、GitHub CLI/DSH 所在环境能访问网络；不必为此把任何 GitHub token 写入插件配置。也可以手动 `git clone` 后用本地目录或 Release tgz 安装。
+- **安装成功但没有生效**：DSH 要求重启宿主以重新加载 bundle。本地 `link:` 安装时，源码修改不会自动热重载 Host/Client 模块；重启后再试。确认根目录的 `client.js` 是最新生成物：`npm run check` 若报 stale，运行 `npm run build:client` 并重启。
+- **浏览器有旧缓存/旧 bundle**：先硬刷新；若刚升级整合包，在浏览器开发者工具的 Application/存储中清除本站点存储前请先备份重要数据。清理 localStorage 可能让上游面板的本地 UI 偏好（非账号池主体）复位。
+
+## 配置校验失败/保存不了
+
+- 典型报错：`未知的顶层配置项 "autoFailover"...`、`config.autoclaw 必须是对象`、`config.zcode 无效: ...`。
+  - 这说明配置不是合并后的形状。把旧平铺字段移到 `autoclaw` 下；ZCode 字段移到 `zcode` 下。可用的最小配置：
+
+    ```yaml
+    config:
+      autoclaw: {}
+      zcode: {}
+    ```
+
+  - 不要同时保留旧平铺字段和嵌套字段。手动编辑前备份 profile；不要写入真实密钥。
+- **某个字段的值被拒绝**：字段范围由上游实际校验器决定，不是 schema 描述本身。对照 [CONFIGURATION.md](CONFIGURATION.md) 的表格检查类型、最小/最大值与枚举。常见例子：
+  - AutoClaw `refreshIntervalSeconds` 是 15–600 的整数；`contextOverrides` 每项是 8192–2097152 的数值；`disabledModels`/`imageDisabledModels` 应为字符串数组；`creditsPosition` 只接受 `input` 或 `below`。
+  - ZCode `selectionOrder` 只接受 `expiry`/`manual`；`channel` 只接受 `cn`/`intl`；`captcha.mode` 只接受 `cdp`/`manual`；`models` 只能是字面 `auto` 或字符串数组；`autoClaim.intervalMs` 不得小于 300000。**`openaiGateway.lan` 不是当前版本接受的字段**，请删除；旧 README 中若出现它属于过时示例。
+  - ZCode 的 `headTimeoutMs`/`readTimeoutMs` 小于等于 0 会回落默认值，而不是无限等待。
+- **保存 AutoClaw 设置会重启吗？** 不应重启整个整合 fiber。AutoClaw 子树按上游原生语义是 `volatile`，只让 AutoClaw 运行时读取新快照；ZCode 子树是普通配置，保存它会按 DSH 普通配置流程重建整个整合 fiber。若保存 AutoClaw 时 ZCode 也在重启，先检查页面里改到的字段实际位于 `zcode` 还是全局，以及日志中保存请求的 config 路径；这可能是 DSH 版本行为与设计的差异，带着版本和日志提 issue。
+- **导入旧配置/脚本**：把旧 AutoClaw 平铺配置整体搬进 `autoclaw:`，把旧 ZCode 平铺字段搬进 `zcode:`；只保留一个插件行的配置。不要将含旧保密字段的配置提交到 git。
+
+## AutoClaw 面板/账号问题
+
+- **“未找到本机 AutoClaw 登录态”或账号列表为空**：
+  - 先确认 Windows 上 AutoClaw 桌面端确实已登录并至少成功打开过一次；插件读不到或没有账号时不会代你登录。
+  - 点击 AutoClaw 连接卡的“刷新”。如果仍无账号，退出并重开 AutoClaw 让其本机会话/令牌刷新后，再在 DSH 刷新。
+  - 账号令牌过期时，回到 AutoClaw 客户端重新登录，然后在 DSH 里点“添加账号/刷新”重扫。插件只读扫描，不写回 AutoClaw 的凭据文件，也不会自动续期。
+  - 只有 Windows 才支持本机桌面凭据读取（DPAPI + AES-GCM）。Linux/macOS 能运行离线测试不代表能读取真实账号。
+- **自定义数据目录后找不到账号**：`autoclaw.userDataDir` / `autoclaw.tokenCacheDataDir` 默认为空表示自动探测。只有你确实知道 AutoClaw 安装的自定义位置时才覆盖；填错路径会读不到。把两项恢复为空再试。不要填网络共享或不明目录。
+- **积分/模型刷新过期或不显示**：先手动点刷新；`showComposerCredits` 控制输入区/下方入口，`creditsPosition` 需为 `input` 或 `below`；刷新间隔是 15–600 秒。是否展示具体余额受 AutoClaw 返回与当前账号状态影响；没有积分不等于授权失败。
+- **自动切换账号**：`autoFailover: true` 时也只会在**尚未产生输出**且遇到鉴权失败/模型限流时尝试其它可用账号，不会重放已输出内容。`selectedAccountKey` 留空表示自动选；如果指定了失效账号键，先清空或选择有效账号。手动选定的账号未必会按自动切换逻辑跳到别的账号，按面板状态核对。
+- **测速/发消息消耗积分**：模型行的“测速”会发真实模型请求，可能消耗上游积分；普通刷新/积分读取/保存设置不发送测试对话。不要在不了解额度时反复测速。
+- **`autoclaw_manage` 工具或 `/api/autoclaw/*` 返回鉴权错误**：管理接口带 DSH 连接鉴权，浏览器/脚本需要与当前 DSH 会话一致；不要绕过鉴权或在 issue 里公开你的 token。具体工具参数以 `autoclaw_manage` 的描述与上游 README 为准。
+
+## ZCode 账号池、领取与选择
+
+- **登录失败/验证码不显示**：确认 `zcode.channel`（`cn` 对应智谱国内站，`intl` 对应 Z.AI 国际站）与账号对应；默认验证码模式 `cdp` 使用本地桌面浏览器/CDP，需要 DSH 桌面宿主环境能启动相应 Electron 调试端口。若 `debugPort` 被其它程序占用，改一个空闲端口（1–65535）或按上游面板指引改用 `manual` 粘贴验证码参数。`captcha.origin` 默认 `https://zcode.z.ai/`，不要随意改成非 http(s) 或不受信页面。
+- **登录成功但模型目录为空/没有赠送额度**：账号可能没有资格、地区/渠道不匹配、权益尚未到账或上游接口临时异常。先在 ZCode 面板看该账号的权益/领取状态；必要时在面板中手动刷新/领取。`models: auto` 跟随上游目录与权益；如果设置了 `models: [...]` 白名单，不在白名单里的模型不会显示，先恢复 `models: auto` 排除配置因素。上游目录缓存默认 `modelCacheMs: 600000`（10 分钟），修改后可等待或重启；不要把它设为负数。
+- **过了很久才出错**：`headTimeoutMs` 默认 90000、`readTimeoutMs` 默认 180000；网络异常或上游排队的表现可能受这两个值影响。小于等于 0 会回落默认，不会变成“无限超时”。
+- **选号不是自己想要的结果**：默认 `selectionOrder: expiry`（快过期先用）；想固定优先某账号用 `manual` 并在面板手动置顶。自动领取默认关闭（`autoClaim.enabled: false`），需要去面板手动领取或按上游说明开启；开启后 `autoClaim.intervalMs` 最小 300000 毫秒。
+- **保存 ZCode 设置后短暂断开/页面重建**：这是普通配置子树的设计行为（重建整个整合 fiber），不是账号被删。如超过正常时间仍不可用，检查 Host 日志中 ZCode apply 的异常；另一套 AutoClaw 也会随整个整合 fiber 重载，随后按 AutoClaw 自己的 volatile 状态恢复。
+- **数据与卸载清理**：ZCode 插件数据默认在 `~/.dsh/zcode-start-plan`（被 `zcode.dataDir` 覆盖时以该目录为准）；账号池/领取状态由上游管理。需要彻底移除账号时先在 ZCode 面板按上游功能退出/删除账号，再视需要备份后清理该数据目录。不要删除 AutoClaw 桌面端的原始登录数据，也不要手动编辑加密缓存。
+
+## 本地端点、端口或网络问题
+
+- `zcode.endpoint.enabled`（默认关闭，端口 17899）与 `zcode.openaiGateway.enabled`（默认关闭，端口 17900）是两个独立开关。端口范围为 0–65535，**0 不是“关闭”**，关闭请用 `enabled: false`。端口只用于回环地址，设计上供本机客户端使用，不要通过反向代理/防火墙暴露到公网。
+- 启动失败/端口占用：先用系统工具（PowerShell `Get-NetTCPConnection -LocalPort 17899` 或 `netstat -ano | findstr :17899`）确认占用，再改配置中的端口并重启 DSH（ZCode 子树会重建整合 fiber）。
+- 模型请求返回错误时先看是哪一层：DSH 显示的供应商标识应是 `autoclaw` 或 `zcode-start-plan`（每账号栏位可能附带账号标识）。如果两个原版还开着，请求可能打到了旧实例；如果配置了自定义 `zcode.provider` 或 `displayName`，统一选号栏位用你改后的名字，而每账号栏位仍按上游规则注册。改回默认值可排除命名问题。
+- 上游服务限流、地区限制、风控或额度耗尽都是远程服务行为。不要试图用此插件绕过认证或访问控制；账号相关合规责任由使用者承担。
+
+## 测试/开发时的问题
+
+- **`npm test` 有失败**：先运行 `npm run check` 看是否仅 `client.js is stale`；如果是，运行 `npm run build:client` 后重跑 `npm run verify`。如果源码/生成器确实有冲突再调试。
+- **`npm run test:upstream:zcode` 在别的机器失败**：该测试从本机 DSH 桌面 profile 的 `node_modules` 解析 `@deepseek-ai/*` 宿主依赖。没有该 profile（干净 CI、新机器）时先安装/初始化对应 DSH 桌面端，或只运行根回归 `npm run verify`；不要把个人 `node_modules` 提交进仓库。
+- **找不到 `test:upstream:autoclaw`**：这是有意从根脚本移除，不是安装漏了。AutoClaw 上游原始套件直接对 vendor 跑会有 7 项已知失败（`Config` 导出已刻意移除；`@deepseek-ai/dsh-llm` 在源码目录无法解析）。详见 [UPSTREAM.md](../UPSTREAM.md)。
+- **`npm run verify` 显示生成物一致但语法错误**：`check` 中的 `node --check` 会定位到文件与行号；先修源（vendor 客户端或 `scripts/build-client.mjs`），不要手改根 `client.js`。
+- **Node 版本报 `ERR_REQUIRE_ESM`/语法不支持/engine 不匹配**：升级到 `^22.19.0 || >=24.0.0`。根测试不需要 `npm install`；若上游 ZCode 测试需要宿主依赖，仅从合法安装的 DSH profile 解析。
+- **本地开发改了 vendor 但运行没变化**：你改的是生成物来源，需 `npm run build:client` 并重启 DSH；确认 `npm run check` 通过，且 DSH 安装的是这个目录/最新 tgz 而非旧 Release。
+
+## 打包与 GitHub 安装问题
+
+- **`npm pack` 失败**：它先运行 `prepack`（`npm run build:client && npm run check`）。先在同一目录 `npm run verify` 修复；报错信息会指出语法、上游锚点不匹配或生成物漂移。需要 Node 与 npm 在 PATH；根没有第三方依赖，不需要 `npm install`。
+- **安装 tgz 后功能缺失**：确认 tgz 是当前版本：`tar -tzf dist/dsh-connect-suite-<version>.tgz | head -30` 应包含 `package/index.js`、`package/client.js`、`src/`、`vendor/`、`locale/` 等；`files` 白名单漏了新增运行文件时把它加入 `package.json`。之后 DSH 重启。
+- **GitHub 直接安装到了旧提交/tag**：确认远端默认分支已推送最新提交；若使用带 ref 的规格（`github:owner/repo#ref`），不要指向旧 tag。Release 资产只在创建 Release 后才出现在 Releases 页面；只用 `git tag` 不会自动上传 tgz，除非配置了 CI。
+- **发布前必须过检查**：见 [CONTRIBUTING.md](../CONTRIBUTING.md) 的发布步骤；先更新 `package.json` 的 `version` 与 `dsh.version`、`CHANGELOG.md`，再 `npm run verify`、`npm pack --pack-destination dist`，确认 git 工作树干净后打 tag。
+
+## 报 issue 时请附上
+
+1. 操作系统、Node 版本、DSH 版本与整合包版本（`package.json` 的 `version`）；是否同时启用了其它连接类插件。
+2. 你改了哪些配置字段（隐藏 token/cookie/手机号/账号标识，只写字段名和可选的安全值类型）。
+3. 已采取的最小复现步骤：重启宿主、刷新、硬刷新、禁用旧插件后是否仍发生。
+4. 脱敏后的日志片段，尤其是 `[dsh-connect-suite]`、`autoclaw`、`zcode-start-plan` 相关错误的第一行与堆栈。
+5. 已自行验证的结果（如 `npm run verify` 是否 18/18、是否本地 `link:` 安装、是否改过源码/上游快照）。
+
+安全提醒：如果误把凭据提交到了公开仓库或贴到 issue，请立刻在所有相关服务中吊销并轮换；仅删除消息/提交不足以消除泄露。不要指望插件作者或上游能替你恢复账号或免费额度。

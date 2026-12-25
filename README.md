@@ -1,0 +1,186 @@
+# dsh-connect-suite
+
+把 [dsh-connect-autoclaw](https://github.com/Haruka06317/dsh-connect-autoclaw) 与 [dsh-zcode-startplan](https://github.com/Venshell/dsh-zcode-startplan) 合并为一个 DeepSeek Harness（DSH）插件包：**一次安装、一个 Host fiber、一个浏览器客户端、一个配置入口**，同时保留两套相互独立的模型供应商、账号池、工具、路由和设置面板。
+
+> 这是社区整合项目，不是 DeepSeek、AutoClaw 或 ZCode 的官方发行版。供应商名称与商标归各自权利人所有。
+
+## 整合了什么
+
+| 能力 | AutoClaw | ZCode Start Plan |
+| --- | --- | --- |
+| 接入对象 | 本机 Windows AutoClaw 桌面端已登录账号及积分 | `zcode.z.ai` 赠送免费 plan 的多账号池 |
+| 模型供应商 ID | `autoclaw` | `zcode-start-plan` |
+| 账号与凭据 | 只读扫描本机登录态；DPAPI + AES-GCM 解密后仅在内存使用；不写回 AutoClaw 文件 | 插件自己的账号存储；支持面板内设备登录、领取额度、按到期时间或手动选号 |
+| 主要界面 | 设置 → 模型中的连接卡、会话内积分徽章或下方 dock、模型测速 | 账号池面板、左侧栏入口、每账号模型栏位与统一选号 |
+| 工具与管理接口 | `autoclaw_manage` 工具；带连接鉴权的 `/api/autoclaw/*` 管理接口 | 账号池状态工具；可选本地 OpenAI 兼容端点与推理端点 |
+| 上游快照 | `0.2.0`（MIT） | `1.0.13`（GPL-3.0-or-later） |
+
+两套上游的详细能力说明保留在 [vendor/autoclaw/README.md](vendor/autoclaw/README.md) 与 [vendor/zcode-startplan/README.md](vendor/zcode-startplan/README.md)。本仓库的整合入口是 [index.js](index.js) 和生成的 [client.js](client.js)。
+
+## 已验证范围
+
+当前环境实际做过以下验证（详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)）：
+
+- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **18/18 通过**。
+- `npm run test:upstream:zcode`：ZCode 上游离线回归 **346/346 通过**。
+- 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
+- 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
+
+**未在本机完成的验证：**没有在正在运行的桌面 DSH 窗口里完成交互式 UI 点击、真实 AutoClaw/ZCode 登录、真实推理请求或付费测速；当前提取出来的 DSH 副本缺少 Windows 原生绑定，无法完成真实交互式启动。因此请把首次真实安装视为需要你确认的集成验收步骤。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+
+## 安装
+
+要求：Windows（AutoClaw 本机凭据读取依赖 Windows DPAPI）、Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.5`。
+
+### 1. 先处理旧插件
+
+**不要在同一 profile 同时启用原版 `dsh-connect-autoclaw`、原版 `dsh-zcode-startplan` 和本整合包。**三个包会注册相同的供应商标识、工具或路由，导致冲突或重复界面。先禁用或卸载两个原版，再安装 `dsh-connect-suite`；升级前备份你的 DSH profile 配置。
+
+旧插件**配置不会自动迁移**。安装后在整合包的两个设置面板中重新保存，或按下文“配置”手动写入 `autoclaw` / `zcode` 两个嵌套子树。
+
+### 2. 选择一种安装方式
+
+**A. 从 GitHub 安装（DSH CLI）**
+
+```bash
+dsh plugin --profile <你的profile> add github:Jchase0126/dsh-connect-suite
+```
+
+`dsh plugin` 会把参数转交给 profile 目录中的 pnpm；上面的命令适合能用 `dsh` 命令启动 DSH 的环境。
+
+**B. 从 Release 的 `.tgz` 安装（适合桌面 GUI）**
+
+从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载 `dsh-connect-suite-1.0.0.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
+
+```bash
+dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.0.0.tgz
+```
+
+**C. 从源码目录安装（推荐给后续迭代）**
+
+```bash
+git clone https://github.com/Jchase0126/dsh-connect-suite.git
+cd dsh-connect-suite
+dsh plugin --profile <你的profile> add .
+```
+
+本地目录安装通常会以 `link:` 形式登记，修改源码后需要重启 DSH 才会加载新代码。
+
+### 3. 重启并验收
+
+1. 安装/更新后按 DSH 提示重启宿主，确保旧模块已从进程卸载。
+2. 打开插件页确认只出现 **Connect Suite · AutoClaw + ZCode**（fiber 名 `connect-suite`），没有同时加载两个原版。
+3. 打开“设置 → 模型”，应能看到 AutoClaw 与 ZCode 两组供应商/设置入口；只激活一个整合包时，两套面板都应来自这一个包。
+4. 分别做一次只读状态刷新。需要发送真实消息时再自行确认费用，尤其是 AutoClaw 的“测速”。
+
+## 使用要点
+
+### AutoClaw
+
+1. 先在 Windows 的 AutoClaw 桌面端登录一次。
+2. 在 DSH 的“设置 → 模型 → AutoClaw”打开连接卡，点击“刷新”扫描本机账号。
+3. 选择优先账号或保持自动；启用自动换号时，只在尚未输出且鉴权失败或模型限流时尝试其它可用账号，不会在已有输出后重放。
+4. 插件不会代做 AutoClaw 登录、续期或写回客户端凭据；账号过期后回到 AutoClaw 登录，再点“添加账号”重扫。
+5. 模型行右侧的“测速”在确认后发送真实模型消息并消耗上游积分；普通刷新、积分读取和保存设置不发送测试对话。
+
+### ZCode Start Plan
+
+1. 打开 ZCode 账号池面板或左侧栏入口，按面板指引选择渠道（`cn` 智谱 / `intl` Z.AI）登录并添加账号；需要时领取赠送额度。
+2. 默认按“快过期先用”自动选号，也可以固定账号；每个账号有独立模型栏位，另有统一选号栏位。模型目录会合并目录、权益与迁移提示，并按自身版本闸门处理。
+3. 可选本地网关默认关闭且只监听回环地址；启用后端口默认 `17899`（推理端点）/ `17900`（OpenAI 兼容网关）。
+4. CLI 仍随包提供，可这样查看帮助：
+
+```bash
+node vendor/zcode-startplan/bin/cli.mjs --help
+```
+
+ZCode 的登录、领取、分发 key、局域网开发开关等细节以账号池面板和上游文档为准。
+
+## 配置
+
+整合后的单个插件行只有一个配置对象，里面分成两个子树：
+
+```yaml
+config:
+  autoclaw:
+    selectedAccountKey: ''
+    autoFailover: true
+    showComposerCredits: true
+    creditsPosition: input        # input | below
+    refreshIntervalSeconds: 60    # 15–600
+    disabledModels: []
+    imageDisabledModels: []
+    contextOverrides: {}          # 模型 ID → 8192–2097152
+    userDataDir: ''               # 可选：专用 AutoClaw 数据目录
+    tokenCacheDataDir: ''         # 可选：专用 token 缓存目录
+  zcode:
+    channel: cn                   # cn | intl
+    selectionOrder: expiry        # expiry | manual
+    models: auto                  # auto 或模型 ID 数组
+    accountProviders: true
+    endpoint:
+      enabled: false
+      port: 17899
+    openaiGateway:
+      enabled: false
+      port: 17900
+```
+
+- 两个子树都可以省略；`config: {}` 会解析为两套上游默认值。
+- **不要**把旧的顶层平铺字段（如 `autoFailover`、`channel`、`selectedAccountKey`）直接放在 `config` 根下；校验器会拒绝并提示迁移到对应子树。
+- 永远不要把令牌、密码、cookie 或 API key 写进配置。AutoClaw 凭据来自其本机加密存储；ZCode 账号由插件自己管理。
+- AutoClaw 子树是 `volatile` 热更新：保存 AutoClaw 设置只更新其运行时/目录，不重启 ZCode 账号池。ZCode 子树是普通配置：保存 ZCode 设置会让 DSH 重建整个整合 fiber，两半按新快照重新应用。这是为了沿用两套上游原生语义，详见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
+
+全部字段、默认值和边界见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
+
+## 仓库结构
+
+```text
+dsh-connect-suite/
+├── index.js                     # Host 入口：合并配置、激活/释放两套上游
+├── client.js                    # 由 scripts/build-client.mjs 生成的单一浏览器 bundle
+├── src/
+│   ├── config.js                # 无运行时依赖的嵌套 schema / volatile 投影
+│   └── volatile.js              # 稳定引用 + 不可变快照的 volatile 协议
+├── scripts/build-client.mjs     # 从两个 vendor client.js 提取并合并工厂
+├── vendor/
+│   ├── autoclaw/                # AutoClaw 上游源码快照（已含整合所需的最小修改）
+│   └── zcode-startplan/         # ZCode 上游源码快照（原样保留）
+├── tests/                       # 整合层与生成的客户端 bundle 的离线测试
+├── docs/                        # 架构、配置、迭代、验证、排障
+├── cordis.patch.yml             # 注册单个 fiber `connect-suite`
+├── locale/                      # 插件列表标题与描述
+├── icon.svg
+├── package.json
+├── UPSTREAM.md                  # 上游版本、改动清单与同步方法
+├── THIRD_PARTY_NOTICES.md       # 版权与第三方声明
+└── LICENSE                      # GPL-3.0-or-later（本整合包）
+```
+
+## 后续迭代
+
+```bash
+npm run check                  # 语法 + client.js 是否为最新生成物
+npm test                       # 整合层 18 项离线测试
+npm run verify                 # check + test（提交前必跑）
+npm run test:upstream:zcode    # ZCode 上游离线回归 346 项
+npm run build:client           # vendor 客户端有改动时重新生成 client.js
+```
+
+修改位置速查：
+
+- **整合行为、失败隔离、热更新、配置校验**：改 `index.js`、`src/config.js`、`src/volatile.js` 和 `tests/`。
+- **AutoClaw 自身逻辑**：改 `vendor/autoclaw/src/` 或它的 `index.js`、`client.js`；改 `vendor/autoclaw/client.js` 后必须重新运行 `npm run build:client`。
+- **ZCode 自身逻辑**：改 `vendor/zcode-startplan/lib/`、`index.js`、`client.js`；同样在改客户端后重新构建根 `client.js`。
+- **不要直接手改根 `client.js`**：它是生成物，`npm run check` 会发现漂移。
+
+上游同步、版本升级、发布与回滚方法见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [UPSTREAM.md](UPSTREAM.md)。
+
+## 许可与致谢
+
+- 本整合包整体按 **GPL-3.0-or-later** 发布，完整文本见 [LICENSE](LICENSE)。
+- AutoClaw 上游快照为 **MIT**（[vendor/autoclaw/LICENSE](vendor/autoclaw/LICENSE)），其声明与贡献者权利保留；基础工作来自 lehuaner/dsh-connect-autoclaw，当前 0.2.0 快照来自 Haruka06317/dsh-connect-autoclaw。
+- ZCode 上游为 **GPL-3.0-or-later**，作者 Venshell 与贡献者，见 [vendor/zcode-startplan/CONTRIBUTORS.md](vendor/zcode-startplan/CONTRIBUTORS.md)。
+- 完整说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+遇到问题先看 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)，欢迎在 [Issues](https://github.com/Jchase0126/dsh-connect-suite/issues) 反馈。

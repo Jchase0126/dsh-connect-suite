@@ -1,0 +1,7 @@
+# Keep the source tree, generated client and release tarball stable across platforms.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary

@@ -1,0 +1,13 @@
+# dsh-connect-suite bundle patch.
+#
+# One Host fiber and one browser client expose both providers and both panels.
+# Empty configs resolve to the merged schema defaults (AutoClaw under
+# `config.autoclaw`, ZCode under `config.zcode`). In the desktop profile the
+# loader writes per-plugin configuration into this single row.
+#
+# Do not also enable dsh-connect-autoclaw or dsh-zcode-startplan in the same
+# profile: their provider ids / tools / routes would collide with this suite.
+- insert:
+    - id: connect-suite
+      name: 'dsh-connect-suite'
+      config: {}

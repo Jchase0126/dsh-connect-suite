@@ -1,0 +1,113 @@
+# 验证记录（v1.0.0）
+
+验证日期：2026-12-25（Asia/Shanghai）。本文记录的是这次合并交付**实际做过**的检查与仍然缺失的验收，不是对未来宿主/上游版本的保证。它不是 CI 证明书；由于这里没有在运行中的 DSH 桌面窗口完成真实账号和 UI 交互，首次实际使用请按 [README 的安装步骤](../README.md#安装) 做一次集成验收。
+
+## 环境
+
+| 项 | 实际值 |
+| --- | --- |
+| 操作系统 | Windows；本机工作目录（文档中不记录个人绝对路径） |
+| Node.js | `v26.15.1` |
+| npm | `12.2.3` |
+| 目标 DSH | `0.3.0-rc.5`（从桌面安装包提取的 runtime 副本用于配置/加载冒烟） |
+| 整合包版本 | `1.0.0` |
+| 根 `client.js` 生成物 | 226207 字节；由 `npm run check` 对比通过 |
+
+## 已通过
+
+### 1. 整合层检查与离线回归
+
+命令：
+
+```bash
+npm run verify
+```
+
+结果：退出码 `0`；`node --check` 四份源码通过；`client.js is up to date (226207 bytes)`；`node --test --test-isolation=none tests/*.test.mjs` 报告 **tests 18 / pass 18 / fail 0 / skipped 0**。
+
+| 测试文件 | 覆盖要点 | 结果 |
+| --- | --- | --- |
+| `tests/config.test.mjs` | 合并 `Config({})` 两子树默认值来自上游；覆盖与列表归一化；旧平铺字段被拒绝并带迁移提示；AutoClaw/ZCode 非法配置被拒绝；原生 schemastery 投影只有 `autoclaw` 为 volatile；Standard Schema 返回 values/issues 而不抛出 | 通过 |
+| `tests/volatile.test.mjs` | 稳定引用、实时快照、数据冻结；`volatileEntries` 只识别 `[autoclaw]`；模拟 DSH 差异判断只把 AutoClaw 编辑视为 volatile；模拟 `_commitVolatile` 热路径保留引用并通知监听者 | 通过 |
+| `tests/integration.test.mjs` | 根入口 `apply` 同时装载两半；AutoClaw 编辑热生效；AutoClaw 配置持久化只写 `autoclaw` 并保留 `zcode`；清理顺序；AutoClaw 同步启动抛错时错误隔离、ZCode 仍运行并正确释放 | 通过 |
+| `tests/client.test.mjs` | 根 `client.js` 由两份 vendor 客户端确定性生成且无漂移；工厂无顶层副作用且只 require React；两个客户端半部贡献页面身份并在释放后清理；ZCode 可选服务存在时路由徽章注册；一个半部抛错时另一个半部仍挂载 | 通过 |
+
+这些测试使用本地假宿主/模拟 DSH 行为，不是真实的 DSH 运行时端到端测试。
+
+### 2. ZCode 上游回归
+
+命令：
+
+```bash
+npm run test:upstream:zcode
+```
+
+结果：退出码 `0`，runner 输出 **`346/346 通过`**。该套件是 ZCode 上游自带的同进程测试；整合层没有修改 vendor 内 ZCode 业务源码。
+
+依赖说明：这套 runner 通过本机 DSH 桌面 profile 的 `node_modules` 解析 `@deepseek-ai/*` 宿主依赖。本机验证通过；在干净 CI 或未初始化桌面 profile 的机器上可能需要先准备宿主环境。
+
+### 3. DSH 宿主的配置投影/volatile 语义兼容
+
+在提取的 DSH `0.3.0-rc.5` runtime 中，用宿主的实际配置投影与 `volatile` 处理逻辑对根 `src/config.js` 的合并 schema 做了检查：
+
+- 合并 schema 的原生 schemastery 形状被宿主接受；
+- 配置投影保留 `autoclaw` 子树的 `volatile` 标记，`zcode` 保持普通配置；
+- 模拟宿主对 AutoClaw-only 修改走热路径（稳定引用 + 快照通知），对 ZCode 修改按普通配置处理；
+- 对应根离线测试中已有同语义断言，但**没有**在正在运行的 DSH 设置页里实际测试保存按钮和重启行为。
+
+### 4. DSH 插件安装与 `--dump-config` 冒烟（隔离 profile）
+
+在独立的 smoke home（不触碰用户的真实 DSH profile）中，用提取的 DSH `0.3.0-rc.5` CLI 以本地目录安装本整合包：
+
+- smoke profile 的 `package.json` 登记依赖为指向本整合仓库的 `link:` 本地目录，`dsh.profile.bundles` 包含 `@deepseek-ai/dsh-base` 与 `dsh-connect-suite`。
+- 执行 `dsh --profile smoke --dump-config` 退出码 `0`，合成配置中出现：
+
+  ```yaml
+  # == dsh-connect-suite
+  - id: connect-suite
+    name: dsh-connect-suite
+    config: {}
+  ```
+
+- 这一步证明的是打包/声明/加载器可以识别并登记根插件；**不等于**已经真正启动桌面 UI 或跑过两套供应商。提取副本缺少 Windows 原生绑定，未完成真实交互式启动。
+
+### 5. 发布包内容检查
+
+命令（生成物在 `dist/`，不入库）：
+
+```bash
+npm pack --pack-destination dist
+tar -tzf dist/dsh-connect-suite-1.0.0.tgz
+```
+
+`prepack`（`npm run build:client && npm run check`）通过。tarball 包含根运行文件 `package.json`、`index.js`、`client.js`、`src/`、`vendor/`（AutoClaw 48 个文件、ZCode 85 个文件）、`scripts/`、`locale/`、`tests/`、`icon.svg`、`cordis.patch.yml` 与全部根/`docs/` Markdown 文档及 `LICENSE`。不包含根 `node_modules/`、`dist/`、日志、`.git/`、真实 profile、账号数据或上游仓库辅助清单。打包清单另经人工扫描确认无本机路径或真实凭据；测试中的账号/手机号/令牌均为占位 fixture。
+
+## 已知未通过/未纳入根脚本的检查
+
+- AutoClaw 上游原始测试（`vendor/autoclaw/tests`）未作为根 npm 脚本发布。开发期间直接对原始 vendor 源码树运行得到 **246 项中 239 通过、7 失败**；根因是 (a) 上游测试从 `../index.js` 导入 `Config`，而整合快照刻意移除了该平铺导出，(b) 归因/请求头测试在源码目录解析不到可选的宿主 peer `@deepseek-ai/dsh-llm`。这些失败说明的是“上游原始测试契约与合并适配/裸源码环境不同”，不是根离线测试失败；详见 [UPSTREAM.md](../UPSTREAM.md)。后续若要恢复这项检查，需要测试专用适配或真实宿主依赖环境。
+- 根测试 18 项中没有一项连接真实的外部 AutoClaw/ZCode 服务。
+
+## 未在本次环境完成
+
+以下属于需要你在自己的桌面 DSH 中确认的验收项：
+
+1. 在真实运行中的 DSH 桌面端完整渲染合并后的设置页、账号池面板、会话内积分徽章与模型选择器，并实际点击保存。
+2. 保存 AutoClaw 设置时确认 ZCode 运行时不重建；保存 ZCode 设置时确认整个整合 fiber 正常重建且两套功能都恢复。
+3. 真实 AutoClaw Windows 登录态扫描、令牌过期后重扫、积分刷新、账号自动故障切换与模型测速。
+4. 真实 ZCode 设备登录/验证码（`cn`/`intl`）、赠送 plan 领取、账号池分配与模型推理。
+5. 可选本地 Anthropic 推理端点/OpenAI 兼容网关在真实端口上的请求（默认关闭，本次未启用）。
+6. 从 GitHub URL 安装与从 GitHub Release `.tgz` 安装（本次仅验证了本地打包与本地目录的插件登记/配置合成；tarball 内容已人工检查）。
+7. Linux/macOS 真实运行（AutoClaw 本机凭据读取依赖 Windows DPAPI）与 DSH 后续版本兼容性。
+8. 上游远程服务的额度、地区限制或风控行为；这些由服务提供方控制，不属于本地回归可保证的范围。
+
+## 如何复现本地检查
+
+```bash
+npm run verify
+npm run test:upstream:zcode   # 仅在已有本机 DSH 桌面 profile 依赖的环境
+mkdir -p dist
+npm pack --pack-destination dist
+tar -tzf dist/dsh-connect-suite-1.0.0.tgz | head -40
+```
+
+更详细的排障见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)，迭代与发布步骤见 [CONTRIBUTING.md](../CONTRIBUTING.md)。

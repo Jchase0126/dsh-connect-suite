@@ -1,0 +1,34 @@
+# dsh-zcode-startplan bundle patch
+#
+# 安装后这里就是「开关面板」：改完重启 Harness 生效（fiber 一次性 apply）。
+#
+#   provider / displayName  DSH 里的路由名与展示名（与 llm-pi-ai 的路由不能重名）
+#   models                  'auto'（默认）= 跟随上游：client/configs 目录 ∪ billing 权益模型。
+#                           数组 = 白名单（与生效目录求交集）——想藏掉某些模型才用；
+#                           ⚠ 写死数组会让「权益-only 新模型」（如 GLM-5.4）永远选不到。
+#   accountProviders        true = 每个启用账号一个独立 provider 栏位（可在面板关统一栏）
+#   captcha.debugPort       宿主 Electron 的 CDP 端口。宿主必须**先彻底退出**再用
+#                           & "D:\software\dsh\DeepSeek Harness.exe" --remote-debugging-port=9229
+#                           重开（单实例锁：旧实例在时参数不生效）；改端口要同步设
+#                           ZCODE_START_PLAN_CDP_PORT，面板提示里也有这条命令
+#   captcha.mode            cdp = 自动产出；manual = 只认人工粘贴（见 CLI）
+#   endpoint.enabled        true 才启动本地 Anthropic 端点（仅 llm-pi-ai 回落路线需要）
+#   statusTool              是否注册 zcode_start_plan_status 工具
+- insert:
+    - id: zcode-start-plan
+      name: dsh-zcode-startplan
+      config:
+        provider: zcode-start-plan
+        displayName: ZCode Start Plan（赠送免费 plan）
+        models: auto
+        accountProviders: true
+        dataDir: ''
+        modelCacheMs: 600000
+        captcha:
+          mode: cdp
+          debugPort: 9229
+          origin: https://zcode.z.ai/
+        endpoint:
+          enabled: false
+          port: 17899
+        statusTool: true

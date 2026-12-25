@@ -1,0 +1,154 @@
+/**
+ * dsh-connect-suite — host entry.
+ *
+ * One DSH plugin bundle that composes two independently vendored upstream
+ * plugins into a single fiber:
+ *
+ *   - AutoClaw desktop account provider   (vendored from dsh-connect-autoclaw)
+ *   - ZCode Start Plan account pool       (vendored from dsh-zcode-startplan)
+ *
+ * Both upstream entries keep their own provider ids, routes, tools and account
+ * stores. This file only resolves the merged configuration and isolates one
+ * side's failure from the other.
+ */
+
+import * as autoclawPlugin from './vendor/autoclaw/index.js'
+import * as zcodePlugin from './vendor/zcode-startplan/index.js'
+import { Config } from './src/config.js'
+import { isVolatile } from './src/volatile.js'
+
+export {
+  Config,
+  AUTOCLAW_DEFAULTS,
+  AUTOCLAW_KEYS,
+  ZCODE_DEFAULTS,
+  ZCODE_KEYS,
+  validateAutoclawConfig,
+  validateZcodeSubtree,
+  validateMergedConfig,
+} from './src/config.js'
+export { VOLATILE_WRITE, createVolatile, isVolatile, volatileEntries, updateVolatile } from './src/volatile.js'
+export { AutoClawRuntime, createHttpAdapter } from './vendor/autoclaw/index.js'
+
+/** Cordis fiber name (the package itself is `dsh-connect-suite`). */
+export const name = 'connect-suite'
+
+/**
+ * Hard dependencies are the union of both upstream plugins:
+ *   llm    — both providers register adapters here
+ *   tools  — zcode status tool / autoclaw management tool
+ *   timer  — zcode rate-limit cleanup timer
+ * Optional services (webServer, connection, configEditor, attachments, ...)
+ * are injected through `ctx.inject` inside each vendored entry.
+ */
+export const inject = ['llm', 'tools', 'timer']
+
+/** Upstream revisions merged into this release (also recorded in UPSTREAM.md). */
+export const bundled = Object.freeze({
+  autoclaw: Object.freeze({ package: 'dsh-connect-autoclaw', version: '0.2.0', path: 'vendor/autoclaw' }),
+  zcode: Object.freeze({ package: 'dsh-zcode-startplan', version: '1.0.13', path: 'vendor/zcode-startplan' }),
+})
+
+function loggerOf(ctx) {
+  const logger = ctx?.logger ?? console
+  return {
+    info: message => { try { logger.info?.(message) } catch { /* logging must never break activation */ } },
+    warn: message => { try { logger.warn?.(message) } catch { /* ignore */ } },
+    error: (message, error) => {
+      try { logger.error?.(message, error) } catch { /* ignore */ }
+    },
+  }
+}
+
+function isResolvedRoot(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return isVolatile(value.autoclaw) && isPlainObject(value.zcode)
+}
+
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function toDisposer(value) {
+  if (typeof value === 'function') return value
+  if (value && typeof value.dispose === 'function') return () => value.dispose()
+  return undefined
+}
+
+/**
+ * Activate both bundled plugins in the same Cordis fiber.
+ *
+ * `config` is normally the effective value produced by Config (autoclaw is a
+ * Volatile reference, zcode a plain snapshot). Passing a raw object is also
+ * supported for direct callers/tests and is normalized here.
+ *
+ * @returns {() => Promise<void>} async disposer for the merged plugin
+ */
+export function apply(ctx, config) {
+  const log = loggerOf(ctx)
+  let resolved
+  try {
+    resolved = isResolvedRoot(config) ? config : Config(config ?? {})
+  } catch (error) {
+    log.error('[connect-suite] 配置无效，插件未启动:', error)
+    throw error
+  }
+
+  let disposed = false
+  const cleanups = []
+
+  // --- AutoClaw ------------------------------------------------------------
+  // The whole `autoclaw` subtree is a volatile reference. AutoClaw's own
+  // `loader/volatile-update` listener updates its runtime in place, so an
+  // AutoClaw settings save never restarts zcode's account pool.
+  try {
+    const result = autoclawPlugin.apply(ctx, resolved.autoclaw)
+    const autoclawCleanup = toDisposer(result)
+    if (autoclawCleanup) cleanups.push({ label: 'autoclaw', dispose: autoclawCleanup })
+    if (result && typeof result.then === 'function') {
+      result.then(value => {
+        const late = toDisposer(value)
+        if (!late) return
+        if (disposed) {
+          Promise.resolve(late()).catch(error => log.error('[connect-suite] AutoClaw late dispose failed:', error))
+        } else {
+          cleanups.push({ label: 'autoclaw', dispose: late })
+        }
+      }, error => {
+        log.error('[connect-suite] AutoClaw failed to start (ZCode remains available):', error)
+      })
+    }
+  } catch (error) {
+    log.error('[connect-suite] AutoClaw failed to start (ZCode remains available):', error)
+  }
+
+  // --- ZCode Start Plan ----------------------------------------------------
+  // Its config is ordinary (non-volatile), so editing ZCode settings makes the
+  // loader restart this merged fiber: both halves are disposed and re-applied
+  // with the new snapshots.
+  try {
+    const result = zcodePlugin.apply(ctx, resolved.zcode)
+    const zcodeCleanup = toDisposer(result)
+    if (zcodeCleanup) cleanups.push({ label: 'zcode', dispose: zcodeCleanup })
+  } catch (error) {
+    log.error('[connect-suite] ZCode failed to start (AutoClaw remains available):', error)
+  }
+
+  log.info('[connect-suite] bundled AutoClaw 0.2.0 + ZCode Start Plan 1.0.13')
+
+  return async () => {
+    disposed = true
+    // Reverse activation order; each side is isolated so one cleanup failure
+    // cannot leak the other side's resources.
+    for (const entry of cleanups.reverse()) {
+      try {
+        await entry.dispose()
+      } catch (error) {
+        log.error(`[connect-suite] ${entry.label} cleanup failed:`, error)
+      }
+    }
+    cleanups.length = 0
+  }
+}

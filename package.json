@@ -1,0 +1,103 @@
+{
+  "name": "dsh-connect-suite",
+  "version": "1.0.0",
+  "description": "DeepSeek Harness 插件整合包：一个插件同时提供 AutoClaw 本机账号接入与 ZCode Start Plan 免费额度账号池（上游 dsh-connect-autoclaw 0.2.0 + dsh-zcode-startplan 1.0.13）。",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "author": "Jchase0126 and upstream authors (Haruka06317, Venshell and contributors)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jchase0126/dsh-connect-suite.git"
+  },
+  "homepage": "https://github.com/Jchase0126/dsh-connect-suite#readme",
+  "bugs": {
+    "url": "https://github.com/Jchase0126/dsh-connect-suite/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "autoclaw",
+    "zcode",
+    "zcode-start-plan",
+    "zhipu",
+    "glm",
+    "llm-provider"
+  ],
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "vendor",
+    "scripts",
+    "tests",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "UPSTREAM.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:client": "node scripts/build-client.mjs",
+    "check": "node --check index.js && node --check client.js && node --check src/config.js && node --check src/volatile.js && node scripts/build-client.mjs --check",
+    "test": "node --test --test-isolation=none tests/*.test.mjs",
+    "test:upstream:zcode": "node vendor/zcode-startplan/scripts/run-tests.mjs",
+    "verify": "npm run check && npm test",
+    "prepack": "npm run build:client && npm run check"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.5",
+    "@deepseek-ai/cordis": "^4.1.0",
+    "react": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.5"
+  },
+  "dsh": {
+    "id": "dsh-connect-suite",
+    "name": "Connect Suite · AutoClaw + ZCode",
+    "version": "1.0.0",
+    "permissions": "模型供应商接入, 账号池管理, 本机凭据与积分读取",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings-models",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection"
+      ]
+    }
+  }
+}
