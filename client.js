@@ -51,9 +51,10 @@ window.__ModuleLoader__.load({
     "account.list": "Account details ({count})",
     "account.selecting": "Switching account…",
     "account.error": "{account}: {error}",
+    "account.persistenceError": "Account storage warning: {error}. The current sign-in still works in this process.",
     "account.add": "Add account",
     "account.adding": "Scanning…",
-    "account.addHint": "Sign in to the new account in the AutoClaw desktop app first, then click Add account to rescan local sign-ins.",
+    "account.addHint": "Use Add account to sign in here, or sign in through the AutoClaw desktop app and add the account from its local session.",
     "credits.title": "Credits",
     "credits.total": "Available credits",
     "credits.unknown": "No current balance available",
@@ -187,9 +188,10 @@ window.__ModuleLoader__.load({
     "account.list": "账号详情（{count}）",
     "account.selecting": "正在切换账号…",
     "account.error": "{account}：{error}",
+    "account.persistenceError": "账号保存警告：{error}。当前登录在本进程内仍可使用。",
     "account.add": "添加账号",
     "account.adding": "正在扫描…",
-    "account.addHint": "先在 AutoClaw 桌面应用登录新账号，再点「添加账号」重新扫描本机登录态。",
+    "account.addHint": "点「添加账号」可在此登录，也可先在 AutoClaw 桌面应用登录，再添加并扫描本机登录态。",
     "credits.title": "积分",
     "credits.total": "可用积分",
     "credits.unknown": "暂无当前余额",
@@ -344,6 +346,7 @@ window.__ModuleLoader__.load({
       .ac-actions { justify-content: flex-end; margin-top: 16px; }
       .ac-page .ac-feedback { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; margin-top: 12px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-md, 6px); background: var(--dsw-alias-bg-layer-1); overflow-wrap: anywhere; }
       .ac-feedback[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
+      .ac-feedback[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
       .ac-feedback[data-tone='ok'] { color: var(--dsw-alias-state-success-primary); }
       .ac-auth-host { position: relative; margin-top: 14px; }
       .ac-page .ac-auth-tabs { position: relative; display: flex; align-items: stretch; gap: 2px; width: 100%; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); }
@@ -843,6 +846,7 @@ window.__ModuleLoader__.load({
             h(Button, { onClick: () => { void store.refresh() }, disabled: busy }, t(busy ? 'account.adding' : 'account.add')))),
 
         !snapshot.signedIn || expired(snapshot, Date.now()) ? h('p', { className: 'ac-feedback', 'data-tone': 'error' }, t('connection.loginHint')) : null,
+        snapshot.persistenceError ? h('p', { className: 'ac-feedback', 'data-tone': 'warn', role: 'status' }, t('account.persistenceError', { error: snapshot.persistenceError })) : null,
         snapshot.reason ? h('p', { className: 'ac-muted' }, t('connection.reason', { reason: snapshot.reason })) : null,
 
         // Account cards: avatar + identity + state badges + actions. Flat, no
@@ -864,7 +868,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'ac-account-badges' },
                     h('span', { className: 'ac-badge', 'data-tone': account.available ? 'active' : 'warn' }, AccountStatus({ account, t, language })),
                     h('span', { className: 'ac-badge' }, t(account.source === 'login' ? 'account.sourceLogin' : 'account.sourceDesktop')),
-                    account.active ? h('span', { className: 'ac-badge', 'data-tone': 'active' }, t('account.active')) : null,
+                    account.active && !account.selected ? h('span', { className: 'ac-badge', 'data-tone': 'active' }, t('account.active')) : null,
                     account.selected ? h('span', { className: 'ac-badge' }, t('account.selected')) : null),
                   account.error ? h(ErrorLine, null, t('account.error', { account: name, error: account.error })) : null),
                 h('div', { className: 'ac-account-actions' },

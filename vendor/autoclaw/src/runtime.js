@@ -20,11 +20,19 @@ export class AutoClawRuntime {
     this.fetchCatalog = options.fetchCatalog ?? fetchModelConfig
     this.chat = options.chat ?? streamChat
     this.persist = options.persist
+    this.refreshLogin = options.refreshLogin ?? (payload => login.refreshCredential(payload))
     this.wallets = createWalletCache({fetcher: options.fetchWallet, now: this.now})
     this.accounts = []
     this.sessionStorePath = typeof options.sessionStorePath === 'string' && options.sessionStorePath.trim() ? options.sessionStorePath.trim() : null
     this.loginAccounts = new Map()
+    this.sessionPreferredAccountKey = undefined
+    this.sessionMirroredSetting = undefined
+    this.persistenceError = undefined
     this.loadLoginAccounts()
+    this.loginRefreshTasks = new Map()
+    // A rejected refresh token will stay rejected. Do not hit the gateway on
+    // every status poll; an explicit refresh or a new sign-in retries.
+    this.loginRefreshBlocked = new Set()
     this.catalogs = new Map()
     this.refreshTasks = new Map()
     this.hydrating = new Set()
@@ -47,6 +55,12 @@ export class AutoClawRuntime {
     try {
       const raw = JSON.parse(readFileSync(this.sessionStorePath, 'utf8'))
       const list = Array.isArray(raw?.accounts) ? raw.accounts : Array.isArray(raw) ? raw : []
+      if (typeof raw?.selectedAccountKey === 'string' && raw.selectedAccountKey.length <= 128) {
+        this.sessionPreferredAccountKey = raw.selectedAccountKey
+      }
+      if (typeof raw?.settingsSelectedAccountKey === 'string' && raw.settingsSelectedAccountKey.length <= 128) {
+        this.sessionMirroredSetting = raw.settingsSelectedAccountKey
+      }
       for (const item of list) {
         if (!item || typeof item.accountKey !== 'string' || !item.accountKey || typeof item.token !== 'string' || !item.token) continue
         this.loginAccounts.set(item.accountKey, {
@@ -58,12 +72,19 @@ export class AutoClawRuntime {
           businessToken: typeof item.businessToken === 'string' ? item.businessToken : item.token,
           inferenceToken: typeof item.inferenceToken === 'string' ? item.inferenceToken : item.token,
           refreshToken: typeof item.refreshToken === 'string' ? item.refreshToken : undefined,
+          deviceId: typeof item.deviceId === 'string' ? item.deviceId : undefined,
           expiresAt: typeof item.expiresAt === 'number' ? item.expiresAt : decodeJwtExpMs(item.token),
           hasCredential: true,
           active: false,
           source: 'login',
           loginMethod: typeof item.loginMethod === 'string' ? item.loginMethod : undefined,
         })
+      }
+      // If DSH settings changed while the plugin was not running, treat that
+      // explicit edit as newer than the session copy. Otherwise the session
+      // copy can be newer than settings whose save failed or was unavailable.
+      if (this.sessionMirroredSetting !== undefined && this.sessionMirroredSetting !== this.settings.selectedAccountKey) {
+        this.sessionPreferredAccountKey = this.settings.selectedAccountKey
       }
       if (this.loginAccounts.size > 0) this.accounts = [...this.loginAccounts.values()]
     } catch {
@@ -77,12 +98,40 @@ export class AutoClawRuntime {
     try {
       mkdirSync(dirname(this.sessionStorePath), { recursive: true, mode: 0o700 })
       const tmp = `${this.sessionStorePath}.${process.pid}.${Date.now()}.tmp`
-      const payload = JSON.stringify({ version: 1, accounts: [...this.loginAccounts.values()] }, null, 2)
+      const payload = JSON.stringify({
+        version: 1,
+        ...(typeof this.sessionPreferredAccountKey === 'string' ? {selectedAccountKey: this.sessionPreferredAccountKey} : {}),
+        settingsSelectedAccountKey: this.settings.selectedAccountKey,
+        accounts: [...this.loginAccounts.values()],
+      }, null, 2)
       writeFileSync(tmp, payload, { encoding: 'utf8', mode: 0o600 })
       renameSync(tmp, this.sessionStorePath)
-    } catch {
-      // Best-effort persistence: in-memory session still works for this process.
+      this.persistenceError = undefined
+    } catch (error) {
+      // Keep the in-memory session usable, but surface the failure instead of
+      // letting the user believe the account will survive a restart.
+      this.persistenceError = this.safe(error)
     }
+  }
+
+  /**
+   * The account the user prefers for new requests.
+   *
+   * The session copy carries the user's latest explicit choice even when saving
+   * DSH settings failed or the host did not offer a writable ConfigEditor. It
+   * mirrors the last DSH value it saw, so a settings edit made outside the
+   * plugin is still adopted on startup.
+   */
+  preferredAccountKey() {
+    const exists = key => this.accounts.some(account => account.accountKey === key)
+    if (typeof this.sessionPreferredAccountKey === 'string'
+      && (this.sessionPreferredAccountKey === '' || exists(this.sessionPreferredAccountKey))) {
+      return this.sessionPreferredAccountKey
+    }
+    if (this.settings.selectedAccountKey && (exists(this.settings.selectedAccountKey) || this.accounts.length === 0)) {
+      return this.settings.selectedAccountKey
+    }
+    return ''
   }
 
   /** Merge desktop-discovered accounts with plugin-owned in-panel login accounts. */
@@ -115,7 +164,11 @@ export class AutoClawRuntime {
     const settingsChanged = JSON.stringify(nextSettings) !== JSON.stringify(this.settings)
     const accountPreferenceChanged = nextSettings.selectedAccountKey !== this.settings.selectedAccountKey
     this.settings = nextSettings
-    if (accountPreferenceChanged) this.activeAccountKey = undefined
+    if (accountPreferenceChanged) {
+      this.activeAccountKey = undefined
+      this.sessionPreferredAccountKey = nextSettings.selectedAccountKey
+      this.saveLoginAccounts()
+    }
     if (pathsChanged) {
       this.paths = nextPaths
       this.scannedAt = undefined
@@ -189,30 +242,89 @@ export class AutoClawRuntime {
     this.assertOpen()
     if (this.scanTask) return this.scanTask
     if (!force && this.scannedAt !== undefined && this.now() - this.scannedAt < 60000) return
-    this.scanTask = Promise.resolve().then(() => this.scanner()).then(accounts => {
+    this.scanTask = Promise.resolve().then(() => this.scanner()).then(async accounts => {
       this.assertOpen()
       this.scannedAt = this.now()
       this.scanError = undefined
       this.replaceAccounts(this.mergeAccounts(accounts))
-    }).catch(error => {
+      await this.refreshExpiringLoginAccounts(force)
+    }).catch(async error => {
       if (this.controller.signal.aborted) throw error
       this.scanError = this.safe(error)
       this.scannedAt = this.now()
       // A failed desktop rescan drops stale desktop credentials while preserving in-panel login accounts.
       this.replaceAccounts(this.mergeAccounts([]))
+      await this.refreshExpiringLoginAccounts(force)
     }).finally(() => {this.scanTask = undefined})
     return this.scanTask
+  }
+
+  /**
+   * Refresh the plugin-owned login accounts shortly before their access token
+   * expires. One failed refresh never fails the scan; the account card carries
+   * the reason and the user can sign in again from the same panel.
+   */
+  async refreshExpiringLoginAccounts(force = false) {
+    if (this.controller.signal.aborted) return
+    const now = this.now()
+    const windowMs = 5 * 60_000
+    const due = [...this.loginAccounts.values()].filter(entry =>
+      typeof entry.refreshToken === 'string' && entry.refreshToken !== ''
+      && typeof entry.expiresAt === 'number' && entry.expiresAt <= now + windowMs
+      && (force || !this.loginRefreshBlocked.has(entry.accountKey)))
+    if (due.length === 0) return
+    await Promise.all(due.map(entry => this.refreshLoginAccount(entry.accountKey)))
+    if (this.controller.signal.aborted) return
+    // Rebuild from the refreshed login entries plus the untouched desktop half.
+    this.replaceAccounts(this.mergeAccounts(this.accounts.filter(account => account.source !== 'login')))
+  }
+
+  refreshLoginAccount(accountKey) {
+    if (this.loginRefreshTasks.has(accountKey)) return this.loginRefreshTasks.get(accountKey)
+    const entry = this.loginAccounts.get(accountKey)
+    if (!entry || typeof entry.refreshToken !== 'string' || entry.refreshToken === '') return Promise.resolve(false)
+    const task = Promise.resolve().then(async () => {
+      const refreshed = await this.refreshLogin({
+        refreshToken: entry.refreshToken,
+        deviceId: entry.deviceId,
+        signal: this.controller.signal,
+      })
+      this.assertOpen()
+      const token = typeof refreshed?.token === 'string' ? refreshed.token.replace(/^Bearer\s+/i, '').trim() : ''
+      if (token === '') throw new AutoClawError('刷新登录态缺少令牌。', 'LOGIN_REJECTED')
+      entry.token = token
+      entry.businessToken = token
+      entry.inferenceToken = token
+      if (typeof refreshed.refreshToken === 'string' && refreshed.refreshToken !== '') entry.refreshToken = refreshed.refreshToken
+      if (typeof refreshed.deviceId === 'string' && refreshed.deviceId !== '') entry.deviceId = refreshed.deviceId
+      entry.expiresAt = refreshed.expiresAt ?? decodeJwtExpMs(token)
+      entry.error = undefined
+      this.loginRefreshBlocked.delete(accountKey)
+      this.saveLoginAccounts()
+      return true
+    }).catch(error => {
+      if (!this.controller.signal.aborted) {
+        entry.error = this.safe(error)
+        if (['LOGIN_REJECTED', 'MISSING_CREDENTIAL', 'AUTH'].includes(error?.code)) this.loginRefreshBlocked.add(accountKey)
+      }
+      return false
+    }).finally(() => {
+      if (this.loginRefreshTasks.get(accountKey) === task) this.loginRefreshTasks.delete(accountKey)
+    })
+    this.loginRefreshTasks.set(accountKey, task)
+    return task
   }
 
   candidates(model) {
     const now = this.now()
     const eligible = this.accounts.filter(a => usableAccount(a, now) && !this.cooldown(a.accountKey, model))
-    const preferred = this.settings.selectedAccountKey
+    const preferred = this.preferredAccountKey()
     return eligible.sort((a, b) => Number(b.accountKey === preferred) - Number(a.accountKey === preferred) || Number(Boolean(b.active)) - Number(Boolean(a.active)))
   }
   selected() {
+    const preferred = this.preferredAccountKey()
     return this.accounts.find(a => a.accountKey === this.activeAccountKey && usableAccount(a, this.now()))
-      ?? this.accounts.find(a => a.accountKey === this.settings.selectedAccountKey)
+      ?? this.accounts.find(a => a.accountKey === preferred)
       ?? this.accounts.find(a => usableAccount(a, this.now()) && a.active)
       ?? this.accounts.find(a => usableAccount(a, this.now())) ?? this.accounts[0]
   }
@@ -246,6 +358,7 @@ export class AutoClawRuntime {
 
   snapshot() {
     const selected = this.selected()
+    const preferred = this.preferredAccountKey()
     const token = selected?.businessToken ?? selected?.token
     const walletMeta = token ? this.wallets.metadata(token) : {}
     const catalog = this.catalogFor(selected)
@@ -254,7 +367,7 @@ export class AutoClawRuntime {
       const failure = this.cooldown(a.accountKey, '*')
       return {
         accountKey: a.accountKey, label: phone || a.label || `AutoClaw ${a.accountKey.slice(0, 8)}`,
-        phone: phone || undefined, active: Boolean(a.active), selected: a === selected,
+        phone: phone || undefined, active: a === selected, selected: a === selected,
         hasCredential: Boolean(a.hasCredential), expiresAt: a.expiresAt,
         expired: Boolean(a.expiresAt && a.expiresAt <= this.now() + 60000),
         available: usableAccount(a, this.now()) && !failure,
@@ -265,14 +378,15 @@ export class AutoClawRuntime {
     }
     return structuredClone({
       signedIn: Boolean(selected && usableAccount(selected, this.now())),
-      reason: this.scanError || (!selected ? '请先在 AutoClaw 客户端登录，再重新扫描。' : !usableAccount(selected, this.now()) ? '所选账号登录已到期或凭据未就绪，请在 AutoClaw 客户端重新登录。' : undefined),
+      reason: this.scanError || (!selected ? '请先添加 AutoClaw 账号。' : !usableAccount(selected, this.now()) ? '所选账号登录已到期或凭据未就绪，请在账号管理中重新登录，或在 AutoClaw 客户端登录后重新扫描。' : undefined),
       refreshing: Boolean(this.refreshTask) || this.hydrating.has(selected?.accountKey), scannedAt: this.scannedAt, updatedAt: this.updatedAt,
       accounts: this.accounts.map(viewAccount), account: selected ? viewAccount(selected) : undefined,
       wallet: token ? this.wallets.peek(token) : undefined,
       walletError: selected ? this.walletErrors?.get(selected.accountKey) : undefined,
       walletStale: Boolean(walletMeta.stale), walletUpdatedAt: walletMeta.updatedAt,
       catalog: {source: catalog.source, updatedAt: catalog.updatedAt, error: catalog.error},
-      models: this.publicModels(selected), settings: this.settings, canSave: typeof this.persist === 'function',
+      models: this.publicModels(selected), settings: {...this.settings, selectedAccountKey: preferred}, canSave: typeof this.persist === 'function',
+      ...(this.persistenceError ? {persistenceError: this.persistenceError} : {}),
       lastFailure: this.lastFailure, lastFailover: this.lastFailover, lastStreamDiagnostics: this.lastStreamDiagnostics
     })
   }
@@ -320,13 +434,22 @@ export class AutoClawRuntime {
   async saveSettings(patch) {
     const operation = this.settingsQueue.catch(() => {}).then(async () => {
       this.assertOpen()
-      const next = validateSettings(this.settings, patch)
+      const selectionChanged = Object.prototype.hasOwnProperty.call(patch, 'selectedAccountKey')
+      // A settings-only save also retries syncing a preference that previously
+      // stayed in the session file because its settings write failed.
+      const effectivePatch = selectionChanged ? patch : {...patch, selectedAccountKey: this.preferredAccountKey()}
+      const next = validateSettings(this.settings, effectivePatch)
       if (next.selectedAccountKey && !this.accounts.some(a => a.accountKey === next.selectedAccountKey)) throw new AutoClawError('账号已不存在，请重新扫描', 'INVALID_SETTINGS')
       if (!this.persist) throw new AutoClawError('当前配置未提供可保存的插件条目', 'CONFIG_READ_ONLY')
+      const previousPreference = this.preferredAccountKey()
       const snapshot = this.snapshot()
       await this.persist(next)
       this.settings = next
-      if (next.selectedAccountKey !== snapshot.settings.selectedAccountKey) this.activeAccountKey = undefined
+      this.persistenceError = undefined
+      this.sessionPreferredAccountKey = next.selectedAccountKey
+      // Also retries an earlier failed session write and clears its warning.
+      this.saveLoginAccounts()
+      if (next.selectedAccountKey !== previousPreference) this.activeAccountKey = undefined
       this.onModelsChanged()
       // ConfigEditor may reload this fiber before its promise resolves.
       return this.controller.signal.aborted ? {...snapshot, settings:structuredClone(next)} : this.snapshot()
@@ -509,26 +632,42 @@ export class AutoClawRuntime {
     if (action === 'login/code') return this.signInWithCode(args, signal)
     if (action === 'login/oauth-url') return login.requestOAuthUrl({navigateUri:args.navigateUri, captcha:args.captcha, signal})
     if (action === 'login/oauth') return this.signInWithOAuth(args, signal)
-    if (action === 'login/logout') return this.signOut(args.accountKey)
+    if (action === 'login/logout') return this.persistPreferredSelection(this.signOut(args.accountKey))
     throw new AutoClawError(`未知动作: ${action}`, 'INVALID_ACTION')
   }
 
   /**
    * Sign in with an SMS code and adopt the result as a local account.
    *
-   * The credential is held in memory for this process only. It is never written
-   * into the AutoClaw client's own files: those belong to the desktop app, and a
-   * plugin that rewrites them would corrupt the user's real session on the next
-   * client update.
+   * The credential is saved only to the plugin-owned session file (user-only
+   * permissions where the platform supports them), never into the AutoClaw
+   * client's own files. Those belong to the desktop app, and rewriting them
+   * would corrupt the user's real session on the next client update.
    */
   async signInWithCode(args, signal) {
     const credential = await login.loginWithCode({phone:args.phone, code:args.code, signal})
-    return this.adoptCredential(credential, 'sms')
+    return this.persistPreferredSelection(this.adoptCredential(credential, 'sms'))
   }
 
   async signInWithOAuth(args, signal) {
     const credential = await login.exchangeOAuthCode({code:args.code, state:args.state, navigateUri:args.navigateUri, signal})
-    return this.adoptCredential(credential, 'wechat')
+    return this.persistPreferredSelection(this.adoptCredential(credential, 'wechat'))
+  }
+
+  /**
+   * Save the preferred account to DSH settings without turning a successful
+   * sign-in into a failed one when the host settings editor is read-only or
+   * the fiber reloads. The session file already holds the same preference.
+   */
+  async persistPreferredSelection(snapshot) {
+    if (typeof this.persist !== 'function' || this.controller.signal.aborted) return snapshot
+    try {
+      return await this.saveSettings({selectedAccountKey: this.preferredAccountKey()})
+    } catch (error) {
+      if (this.controller.signal.aborted) return snapshot
+      this.persistenceError = this.safe(error)
+      return this.snapshot()
+    }
   }
 
   /** Merge a freshly obtained credential into the account pool and make it active. */
@@ -543,6 +682,7 @@ export class AutoClawRuntime {
       businessToken: credential.token,
       inferenceToken: credential.token,
       refreshToken: credential.refreshToken,
+      deviceId: credential.deviceId,
       expiresAt: credential.expiresAt ?? decodeJwtExpMs(credential.token),
       hasCredential: true,
       active: true,
@@ -551,6 +691,8 @@ export class AutoClawRuntime {
     }
     const others = this.accounts.filter(account => account.accountKey !== accountKey).map(account => ({...account, active: false}))
     this.loginAccounts.set(accountKey, entry)
+    this.loginRefreshBlocked.delete(accountKey)
+    this.sessionPreferredAccountKey = accountKey
     this.saveLoginAccounts()
     this.replaceAccounts([entry, ...others])
     this.activeAccountKey = accountKey
@@ -562,9 +704,13 @@ export class AutoClawRuntime {
   /** Drop a signed-in session from the pool without touching the desktop app's files. */
   signOut(accountKey) {
     const key = typeof accountKey === 'string' && accountKey !== '' ? accountKey : this.activeAccountKey
-    if (key !== undefined && this.loginAccounts.delete(key)) this.saveLoginAccounts()
+    if (key === undefined || !this.loginAccounts.has(key)) return this.snapshot()
+    this.loginAccounts.delete(key)
+    this.loginRefreshBlocked.delete(key)
+    if (this.sessionPreferredAccountKey === key) this.sessionPreferredAccountKey = ''
+    this.saveLoginAccounts()
     this.accounts = this.accounts.filter(account => account.accountKey !== key)
-    if (key !== undefined) this.forgetAccountCatalog(key)
+    this.forgetAccountCatalog(key)
     if (this.activeAccountKey === key) this.activeAccountKey = undefined
     this.onModelsChanged()
     return this.snapshot()
@@ -572,6 +718,8 @@ export class AutoClawRuntime {
 
   dispose() {
     this.controller.abort()
+    this.loginRefreshTasks.clear()
+    this.loginRefreshBlocked.clear()
     this.wallets.clear()
     this.catalogs.clear()
     this.catalogGenerations.clear()

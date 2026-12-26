@@ -15,7 +15,7 @@
 
 | 字段 | 默认值 | 校验/范围 | 说明 |
 | --- | --- | --- | --- |
-| `selectedAccountKey` | `""` | 字符串，≤128 字符 | 优先使用的账号标识；留空自动选择 |
+| `selectedAccountKey` | `""` | 字符串，≤128 字符 | 优先使用的账号标识；留空自动选择。面板“设为当前”也会把最新选择写入 `~/.dsh/autoclaw-accounts.json` 作为降级副本：DSH 配置暂时不可写或读到时为空，重启仍恢复会话选择；若检测到 DSH 配置被外部明确改为其他值，则以新的配置值为准 |
 | `autoFailover` | `true` | 布尔值 | 尚未输出且鉴权失败/模型限流时是否切到其它可用账号；输出后不重放，测速不换号 |
 | `showComposerCredits` | `true` | 布尔值 | 会话内积分入口总开关 |
 | `creditsPosition` | `"input"` | `input` 或 `below` | 积分显示在输入框内还是输入框下方 dock；两处互斥 |
