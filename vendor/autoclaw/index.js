@@ -32,12 +32,18 @@ async function readBody(req, signal, limit = 64000) {
   return value
 }
 
-/** One route handler and one tool call the same runtime operations. */
-export function createApiHandler(runtime, connection) {
+/**
+ * One route handler and one tool call the same runtime operations.
+ *
+ * Authentication belongs to DSH's WebServer: `/api/autoclaw` is registered
+ * with `auth: 'required'`, so unauthenticated requests are rejected before
+ * this handler runs. DSH's `connection` service no longer exposes the old
+ * `requestRejection(req)` helper; calling it here made every API request fail
+ * with a TypeError and an empty 500 response.
+ */
+export function createApiHandler(runtime) {
   const actions = new Map([['status',['GET','status']],['refresh',['POST','refresh']],['accounts/select',['POST','select']],['settings',['POST','settings']],['test',['POST','test']]])
   return async (req, res) => {
-    const rejection = connection?.requestRejection(req) ?? (connection ? undefined : 403)
-    if (rejection) return json(res, rejection, {error:'DSH connection authentication required'})
     const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/^\/api\/autoclaw\/?/, '').replace(/\/+$/, '')
     const match = actions.get(path)
     if (!match) return json(res, 404, {error:'未找到该 AutoClaw 接口'})
@@ -182,7 +188,7 @@ export function apply(ctx, config = {}) {
       }
       return () => {persist=undefined;runtime.persist=undefined}
     }))
-    ctx.inject(['webServer','connection'], scoped => scoped.effect(() => scoped.webServer.register({kind:'prefix',path:'/api/autoclaw',handler:createApiHandler(runtime,scoped.connection)}), 'autoclaw: authenticated API'))
+    ctx.inject(['webServer'], scoped => scoped.effect(() => scoped.webServer.register({kind:'prefix',path:'/api/autoclaw',auth:'required',handler:createApiHandler(runtime)}), 'autoclaw: authenticated API'))
     ctx.inject(['tools'], scoped => scoped.effect(() => scoped.tools.register(createManagementTool(runtime)), 'autoclaw: management tool'))
   }
   logger.info?.('[connect-autoclaw] AutoClaw provider registered')

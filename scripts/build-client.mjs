@@ -12,8 +12,8 @@
  *     dispatches the `plugins.bundle.config` slot on the merged plugin page.
  *   - autoclaw: PACKAGE is used as the settings section id (and its icon id).
  *   - both: the root shell registers ONE settings entry and switches between
- *     the original AutoClaw and ZCode panels; AutoClaw's standalone entry is
- *     suppressed only while that shell is available.
+ *     the original AutoClaw and ZCode panels; AutoClaw's standalone entry and
+ *     ZCode's standalone sidebar entry are both suppressed in the merged client.
  *
  * Usage:
  *   node scripts/build-client.mjs           # write ./client.js
@@ -117,7 +117,7 @@ export function buildClient() {
   parts.push('          // instead of registering its own entry. Otherwise it keeps standalone behavior.')
   parts.push('          const result = entry.module.apply(ctx, entry.label === \'autoclaw\'')
   parts.push('            ? { registerSettings: !__canUnifySettings }')
-  parts.push('            : undefined)')
+  parts.push('            : { registerSidebar: false })')
   parts.push('          if (entry.label === \'autoclaw\' && result && result.settings) autoclawSettings = result.settings')
   parts.push('          if (typeof result === \'function\') disposers.push({ label: entry.label, dispose: result })')
   parts.push('          else if (result && typeof result.dispose === \'function\') disposers.push({ label: entry.label, dispose: () => result.dispose() })')

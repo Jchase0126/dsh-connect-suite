@@ -53,7 +53,7 @@
 - **积分/模型刷新过期或不显示**：先手动点刷新；`showComposerCredits` 控制输入区/下方入口，`creditsPosition` 需为 `input` 或 `below`；刷新间隔是 15–600 秒。是否展示具体余额受 AutoClaw 返回与当前账号状态影响；没有积分不等于授权失败。
 - **自动切换账号**：`autoFailover: true` 时也只会在**尚未产生输出**且遇到鉴权失败/模型限流时尝试其它可用账号，不会重放已输出内容。`selectedAccountKey` 留空表示自动选；如果指定了失效账号键，先清空或选择有效账号。手动选定的账号未必会按自动切换逻辑跳到别的账号，按面板状态核对。
 - **测速/发消息消耗积分**：模型行的“测速”会发真实模型请求，可能消耗上游积分；普通刷新/积分读取/保存设置不发送测试对话。不要在不了解额度时反复测速。
-- **`autoclaw_manage` 工具或 `/api/autoclaw/*` 返回鉴权错误**：管理接口带 DSH 连接鉴权，浏览器/脚本需要与当前 DSH 会话一致；不要绕过鉴权或在 issue 里公开你的 token。具体工具参数以 `autoclaw_manage` 的描述与上游 README 为准。
+- **`autoclaw_manage` 工具或 `/api/autoclaw/*` 返回鉴权错误**：管理接口由 DSH WebServer 执行会话认证（路由声明 `auth: 'required'`）；浏览器/脚本需要与当前 DSH 会话一致。若已升级到 1.2.1 仍提示旧连接快照异常，请确认实际加载的是新 bundle 并重启宿主；不要绕过鉴权或在 issue 里公开你的 token。具体工具参数以 `autoclaw_manage` 的描述与上游 README 为准。
 
 ## ZCode 账号池、领取与选择
 

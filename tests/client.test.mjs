@@ -250,22 +250,19 @@ test('both client halves contribute to the merged page identity and dispose with
 
   assert.deepEqual(state.slots.get('conversation.input.left').map(record => record.options.id), ['autoclaw-credits'])
   assert.deepEqual(state.slots.get('conversation.composer.dock').map(record => record.options.id), ['autoclaw-credits-below'])
-  // ZCode's own sidebar entry is independent of the merged settings section.
-  assert.deepEqual(state.slots.get('main').map(record => record.options.key), ['zcode-start-plan'])
-  assert.deepEqual(state.slots.get('sidebar.panellist').map(record => record.options.id), ['zcode-start-plan'])
-  const sidebarLabel = state.slots.get('sidebar.panellist')[0].options.label
-  assert.equal(typeof sidebarLabel(), 'string')
-  assert.equal(sidebarLabel(), 'zcode-start-plan-sidebar:sidebarLabel')
+  // The merged client owns the only entry: ZCode's old sidebar page/panel
+  // registrations must not reappear next to the Connect Suite settings section.
+  assert.equal((state.slots.get('main') ?? []).length, 0)
+  assert.equal((state.slots.get('sidebar.panellist') ?? []).length, 0)
 
   // Optional model-route badge is skipped while modelDirectories/remote are absent.
   assert.equal(state.slots.has('conversation.input.right'), false)
   assert.equal(state.injections.some(names => Array.isArray(names) && names.includes('modelDirectories')), true)
-  assert.equal(state.injections.some(names => Array.isArray(names) && names.includes('locale')), true)
 
   // Locale dictionaries from both halves live in their original namespaces;
   // the merged shell adds its own small namespace for the outer navigation.
   assert.equal(state.locales.has('autoclaw'), true)
-  assert.equal(state.locales.has('zcode-start-plan-sidebar'), true)
+  assert.equal(state.locales.has('zcode-start-plan-sidebar'), false)
   assert.equal(state.locales.has('connect-suite-settings'), true)
   assert.equal(state.locales.get('connect-suite-settings').zh.label, '连接套件')
   assert.ok(state.effects.some(label => /autoclaw: requests and shared polling/.test(label)))
@@ -402,13 +399,29 @@ test('one client half throwing does not prevent the other half from mounting', (
   assert.equal(errors.length, 1)
   assert.match(errors[0][0], /\[dsh-connect-suite\] autoclaw client failed to apply:/)
   assert.match(errors[0][1].message, /simulated locale failure for autoclaw/)
-  // AutoClaw's section never mounted, but ZCode's bundle config + sidebar did.
+  // AutoClaw's section never mounted, but ZCode's bundle config still did.
+  // The merged client never falls back to the separate ZCode sidebar entry.
   assert.equal(fake.state.slots.has('settings.section'), false)
   assert.equal(fake.state.slots.get('plugins.bundle.config').length, 1)
-  assert.equal(fake.state.slots.get('main').length, 1)
+  assert.equal((fake.state.slots.get('main') ?? []).length, 0)
+  assert.equal((fake.state.slots.get('sidebar.panellist') ?? []).length, 0)
   // AutoClaw's already-created effect is still owned by the fiber and disposed.
   cleanup()
   fake.dispose()
   assert.deepEqual(fake.state.errors, [])
   assert.equal(fake.state.slots.get('plugins.bundle.config').length, 0)
+})
+
+test('vendored ZCode client keeps its standalone sidebar when applied without suite options', () => {
+  const { make, errors } = loadBundle()
+  const mod = make()
+  const fake = createClientContext()
+  mod.modules.zcode.apply(fake.ctx)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(fake.state.errors, [])
+  assert.deepEqual(fake.state.slots.get('main').map(record => record.options.key), ['zcode-start-plan'])
+  assert.deepEqual(fake.state.slots.get('sidebar.panellist').map(record => record.options.id), ['zcode-start-plan'])
+  fake.dispose()
+  assert.equal(fake.state.slots.get('main').length, 0)
+  assert.equal(fake.state.slots.get('sidebar.panellist').length, 0)
 })

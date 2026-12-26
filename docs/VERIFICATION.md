@@ -1,6 +1,25 @@
 # 验证记录
 
-本文先记录 v1.2.0 的统一设置入口验证，再保留 v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+本文先记录 v1.2.1 的兼容性修复验证，再保留 v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+
+## v1.2.1 增量验证（2026-12-26）
+
+本次修复两个实际运行问题：合并面板内残留 ZCode 独立侧栏入口，以及新版 DSH 不再注入旧 `connection` 服务导致 AutoClaw 管理接口异常。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run build:client` | 退出码 `0`；生成 `client.js`（`253772` 字节），ZCode 面板以 `{ registerSidebar: false }` 挂入统一页签 |
+| `npm run check` | 退出码 `0`；生成物一致性与语法检查通过 |
+| `npm test` | 退出码 `0`；根工程 **22/22 通过** |
+| `npm run test:upstream:zcode` | 退出码 `0`；ZCode 离线套件 **370/370 通过** |
+| AutoClaw 客户端契约 | `vendor/autoclaw/tests/client-contract.test.mjs` **19/19 通过**（不含历史失修的上游运行时测试） |
+| 发布包检查 | `npm pack --pack-destination dist` 生成 `dsh-connect-suite-1.2.1.tgz`，`prepack` 构建/检查通过 |
+
+覆盖的行为与边界：
+
+- 合并客户端不再注册 ZCode 的 `main` / `sidebar.panellist` 独立入口；单独使用 vendor 默认参数仍保留原入口。统一“连接套件”页签与懒加载行为不变。
+- AutoClaw 的 `/api/autoclaw` 注册为 `auth: 'required'`；测试确认不注入旧 `connection` 服务、读取 `status` 返回有效快照字段、`refresh` GET 仍被拒绝。真实部署中的身份认证由 DSH WebServer 在进入 handler 前执行，不依赖插件读取旧连接对象。
+- 以上为自动化与离线验证；本机桌面端更新后仍需重新加载插件并重启 DSH 才能运行新 bundle，未由本记录声称已完成在线账号验证。
 
 ## v1.2.0 增量验证（2026-12-26）
 

@@ -105,7 +105,7 @@ async function hostFixture(t, options = {}) {
       return value
     },
   }
-  const server = createServer(createApiHandler(runtime, { requestRejection() { return undefined } }))
+  const server = createServer(createApiHandler(runtime))
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
   const base = 'http://127.0.0.1:' + server.address().port
   const result = storeFixture((url, init) => fetch(base + url, init))

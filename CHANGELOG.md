@@ -6,6 +6,21 @@
 
 暂无未发布改动。
 
+## [1.2.1] — 2026-12-26
+
+兼容性修复版：解决设置入口整合后暴露的两个桌面端回归，不改变账号池、额度读取或模型路由逻辑。
+
+### 修复
+
+- **AutoClaw 设置页“Host 返回的连接快照格式异常”**：新版 DSH 的 WebServer 在分发前完成会话认证，不再向 `webServer.register` 注入旧的 `connection` 对象。AutoClaw 管理路由改为显式声明 `auth: 'required'`，由宿主继续保护 `/api/autoclaw/*`，不再读取或序列化已移除的连接快照。
+- **ZCode 遗留独立设置项**：整合客户端调用 ZCode 面板时显式关闭其独立侧栏注册；默认参数与单独使用 vendor 客户端时仍保留旧行为。设置中只保留“连接套件”一个入口，通过页签切换两套面板。
+
+### 验证
+
+- `npm test`：根工程 **22/22 通过**。新增 WebServer 认证路由注册回归，并验证未注入旧 `connection` 服务时 AutoClaw 仍能正常响应状态请求且无需鉴权豁免。
+- `npm run check`：通过；`client.js` 为确定性的 `253772` 字节生成物。
+- `npm run test:upstream:zcode`：**370/370 通过**。
+
 ## [1.2.0] — 2026-12-26
 
 本次更新把 AutoClaw 与 ZCode Start Plan 的设置界面收进同一个“连接套件 / Connect Suite”入口；模型供应商、账号池、余额、实时额度、赠送额度领取和统一选号逻辑均未改动。

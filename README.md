@@ -12,7 +12,7 @@
 | 模型供应商 ID | `autoclaw` | `zcode-start-plan` |
 | 账号与凭据 | 只读扫描本机登录态；DPAPI + AES-GCM 解密后仅在内存使用；不写回 AutoClaw 文件 | 插件自己的账号存储；支持面板内设备登录、领取额度、按到期时间或手动选号 |
 | 主要界面 | 设置 → 模型中的连接卡、会话内积分徽章或下方 dock、模型测速 | 账号池面板（每账号 5 小时/每周实时额度、重置时间与主动重置只读状态、Start Plan 预览、赠送活动领取与余额桶）、左侧栏入口、每账号模型栏位与统一选号 |
-| 工具与管理接口 | `autoclaw_manage` 工具；带连接鉴权的 `/api/autoclaw/*` 管理接口 | 账号池状态工具；可选本地 OpenAI 兼容端点与推理端点 |
+| 工具与管理接口 | `autoclaw_manage` 工具；由宿主 WebServer 做会话认证的 `/api/autoclaw/*` 管理接口 | 账号池状态工具；可选本地 OpenAI 兼容端点与推理端点 |
 | 上游快照 | `0.2.0`（MIT） | `1.0.13`（GPL-3.0-or-later） |
 
 两套上游的详细能力说明保留在 [vendor/autoclaw/README.md](vendor/autoclaw/README.md) 与 [vendor/zcode-startplan/README.md](vendor/zcode-startplan/README.md)。本仓库的整合入口是 [index.js](index.js) 和生成的 [client.js](client.js)。
@@ -21,11 +21,11 @@
 
 当前环境实际做过以下验证（详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)）：
 
-- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **20/20 通过**（含统一设置入口、页签懒加载与键盘切换）。
+- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **22/22 通过**（含统一设置入口、认证注册、页签懒加载与键盘切换）。
 - `npm run test:upstream:zcode`：ZCode 上游离线回归 **370/370 通过**（含实时额度、主动重置与 Start Plan 预览用例）。
 - 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
 - 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
-- `npm pack` 已生成 `dsh-connect-suite-1.2.0.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
+- `npm pack` 已生成 `dsh-connect-suite-1.2.1.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
 
 **未在本机完成的验证：**没有在正在运行的桌面 DSH 窗口里完成交互式 UI 点击、真实 AutoClaw/ZCode 登录、真实推理请求或付费测速；当前提取出来的 DSH 副本缺少 Windows 原生绑定，无法完成真实交互式启动。因此请把首次真实安装视为需要你确认的集成验收步骤。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
@@ -51,10 +51,10 @@ dsh plugin --profile <你的profile> add github:Jchase0126/dsh-connect-suite
 
 **B. 从 Release 的 `.tgz` 安装（适合桌面 GUI）**
 
-从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.2.0.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
+从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.2.1.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
 
 ```bash
-dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.2.0.tgz
+dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.2.1.tgz
 ```
 
 **C. 从源码目录安装（推荐给后续迭代）**

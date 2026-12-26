@@ -4408,13 +4408,18 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       // Exported for the merged suite shell; standalone slots still mount it below.
       Panel,
-      apply(ctx) {
+      apply(ctx, options) {
         ctx.slots.inject(SLOT, () =>
           /** key = 包名：宿主只在 dsh-zcode-startplan 的详情页派发本条目。 */
           ctx.slots.register({ name: SLOT, key: BUNDLE_KEY }, Panel),
         )
         /* zcode-startplan-sidebar:begin —— 左侧栏入口：全局面板 + 左侧栏图标，见 mountSidebarEntry。 */
-        guardContribution('sidebar entry', () => mountSidebarEntry(ctx))
+        // The merged suite exposes both panels inside its one settings section.
+        // Standalone callers omit `options` and keep the original sidebar entry;
+        // the suite shell explicitly opts out so there is only one entry.
+        if (!(options && options.registerSidebar === false)) {
+          guardContribution('sidebar entry', () => mountSidebarEntry(ctx))
+        }
         /* zcode-startplan-sidebar:end */
         /**
          * 模型栏旁的「当前使用账号」（1.0.0）。
@@ -4676,7 +4681,7 @@ window.__ModuleLoader__.load({
           // instead of registering its own entry. Otherwise it keeps standalone behavior.
           const result = entry.module.apply(ctx, entry.label === 'autoclaw'
             ? { registerSettings: !__canUnifySettings }
-            : undefined)
+            : { registerSidebar: false })
           if (entry.label === 'autoclaw' && result && result.settings) autoclawSettings = result.settings
           if (typeof result === 'function') disposers.push({ label: entry.label, dispose: result })
           else if (result && typeof result.dispose === 'function') disposers.push({ label: entry.label, dispose: () => result.dispose() })
