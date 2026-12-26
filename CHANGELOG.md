@@ -2,7 +2,13 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
-## [Unreleased]
+## [1.3.0] — 2026-12-26
+
+### 新功能
+
+- **AutoClaw 每日自动签到**：按官方 AutoClaw 客户端实际协议接入 `GET /asset-operation/api/v2/checkin/card` 与 `POST /asset-operation/api/v2/checkin/claim`（业务鉴权、`X-Request-ID` 与 `client_request_id` 幂等键）。插件启动 5 秒后以及每 30 分钟为所有已登录且可用的账号自动读取签到状态，未签到时领取每日积分；同一 UTC+8 自然日内已签账号不会重复请求，跨天自动继续签到。
+- **手动签到与状态展示**：AutoClaw 面板支持“立即签到 / 签到”，账号卡片显示今日已签积分、连签天数、不可签或失败状态；`autoclaw_manage` 增加 `checkin` 动作，`POST /api/autoclaw/checkin` 为对应管理接口。`settings.autoCheckin` 默认开启，可在设置中关闭自动签到（仍可手动签到）。
+- **幂等与安全处理**：官方 `650304 already_claimed` 视为已签到成功；`650301` 标记为暂不符合条件；其他失败保留脱敏错误；签到状态不包含令牌，不写入 AutoClaw 桌面端文件。
 
 ### 修复与优化
 
@@ -12,9 +18,10 @@
 
 ### 验证
 
-- `npm run verify`：静态检查与 `client.js` 生成物一致性通过，整合包回归 **29/29 通过**（新增偏好降级持久化、外部配置优先、写入失败后补写、临期续期与拒绝缓存用例）。
+- `npm run verify`：静态检查与 `client.js` 生成物一致性通过，整合包回归 **33/33 通过**（新增签到卡解析、领取协议与幂等错误处理、多账号自动签到缓存、管理路由，以及偏好降级持久化、临期续期等回归）。
 - `npm run test:upstream:zcode`：ZCode 上游离线回归 **371/371 通过**。
-- 未连接真实 AutoClaw 账号执行在线续期或桌面 UI 点击验收；相关路径以注入的刷新/持久化替身回归验证。
+- AutoClaw 上游客户端契约与登录回归：**39/39 通过**。
+- 已用本机已登录 AutoClaw 账号执行**只读**签到卡查询及运行时签到动作实测：账号今日已签 600 积分、连签 2 天，运行时正确返回已签状态且未重复领取；真实领取写路径由离线模拟协议测试覆盖，避免为测试重复触发上游操作。
 
 ## [1.2.4] — 2026-12-26
 

@@ -1,5 +1,5 @@
 export const DEFAULT_SETTINGS = Object.freeze({
-  selectedAccountKey: '', autoFailover: true, showComposerCredits: true, creditsPosition: 'input',
+  selectedAccountKey: '', autoFailover: true, autoCheckin: true, showComposerCredits: true, creditsPosition: 'input',
   refreshIntervalSeconds: 60, disabledModels: [], imageDisabledModels: [], contextOverrides: {}
 })
 
@@ -25,7 +25,7 @@ export function validateSettings(current, patch) {
       if (typeof value !== 'string' || value.length > 128) throw new TypeError('账号标识无效')
     } else if (key === 'creditsPosition') {
       if (!CREDITS_POSITIONS.includes(value)) throw new TypeError('积分位置必须是 input 或 below')
-    } else if (['autoFailover', 'showComposerCredits'].includes(key)) {
+    } else if (['autoFailover', 'autoCheckin', 'showComposerCredits'].includes(key)) {
       if (typeof value !== 'boolean') throw new TypeError(`${key} 必须是布尔值`)
     } else if (key === 'refreshIntervalSeconds') {
       if (!Number.isSafeInteger(value) || value < 15 || value > 600) throw new TypeError('刷新间隔必须是 15–600 秒的整数')

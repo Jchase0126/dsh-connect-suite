@@ -21,7 +21,7 @@
 
 当前环境实际做过以下验证（详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)）：
 
-- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **29/29 通过**（含统一设置入口、认证注册、页签懒加载、键盘切换、多账号偏好降级保存与登录态临期续期）。
+- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **33/33 通过**（含统一设置入口、认证注册、页签懒加载、键盘切换、多账号偏好降级保存、登录态临期续期与 AutoClaw 签到协议/缓存/路由回归）。
 - `npm run test:upstream:zcode`：ZCode 上游离线回归 **371/371 通过**（含实时额度、主动重置与 Start Plan 预览用例）。
 - 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
 - 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
@@ -83,6 +83,7 @@ dsh plugin --profile <你的profile> add .
 3. 面板登录账号会保存刷新令牌并在访问令牌到期前 5 分钟自动续期；续期被上游拒绝、令牌缺失或过期时，账号仍会保留在列表并显示错误，请在面板重新登录（桌面端账号则回到 AutoClaw 客户端登录后重扫）。插件不会修改或续期桌面端自己的凭据文件。
 4. 启用自动换号时，只在尚未输出且鉴权失败或模型限流时尝试其它可用账号，不会在已有输出后重放。
 5. 模型行右侧的“测速”在确认后发送真实模型消息并消耗上游积分；普通刷新、积分读取和保存设置不发送测试对话。
+6. 默认开启每日自动签到：插件启动后及周期扫描时会读取官方签到卡，为未签到的可用账号领取积分，同一天已签账号不会重复领取；也可在账号区手动“立即签到 / 签到”。账号卡片会展示今日已签积分与连签天数，可在 AutoClaw 设置关闭自动签到。
 
 ### ZCode Start Plan
 
@@ -108,6 +109,7 @@ config:
   autoclaw:
     selectedAccountKey: ''
     autoFailover: true
+    autoCheckin: true             # 每日自动签到；同一天已签账号不重复领取
     showComposerCredits: true
     creditsPosition: input        # input | below
     refreshIntervalSeconds: 60    # 15–600
@@ -164,9 +166,9 @@ dsh-connect-suite/
 
 ```bash
 npm run check                  # 语法 + client.js 是否为最新生成物
-npm test                       # 整合层 19 项离线测试
+npm test                       # 整合层 33 项离线测试
 npm run verify                 # check + test（提交前必跑）
-npm run test:upstream:zcode    # ZCode 上游离线回归 346 项
+npm run test:upstream:zcode    # ZCode 上游离线回归 371 项
 npm run build:client           # vendor 客户端有改动时重新生成 client.js
 ```
 

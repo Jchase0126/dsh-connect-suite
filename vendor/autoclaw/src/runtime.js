@@ -8,6 +8,7 @@ import { streamChat, AutoClawError } from './stream.js'
 import { normalizeFailure } from './failure.js'
 import { normalizeSettings, validateSettings, maskPhone, redact } from './settings.js'
 import * as login from './login.js'
+import { checkinBizDate, fetchCheckinCard, claimCheckin } from './checkin.js'
 
 /** Plugin-owned state: no writes to AutoClaw, no tokens in public snapshots or saved settings. */
 export class AutoClawRuntime {
@@ -19,12 +20,16 @@ export class AutoClawRuntime {
     this.localCatalog = options.localCatalog ?? (accountKey => readAccountModelCatalog({...this.paths, accountKey}))
     this.fetchCatalog = options.fetchCatalog ?? fetchModelConfig
     this.chat = options.chat ?? streamChat
+    this.fetchCheckinCard = options.fetchCheckinCard ?? fetchCheckinCard
+    this.claimCheckin = options.claimCheckin ?? claimCheckin
     this.persist = options.persist
     this.refreshLogin = options.refreshLogin ?? (payload => login.refreshCredential(payload))
     this.wallets = createWalletCache({fetcher: options.fetchWallet, now: this.now})
     this.accounts = []
     this.sessionStorePath = typeof options.sessionStorePath === 'string' && options.sessionStorePath.trim() ? options.sessionStorePath.trim() : null
     this.loginAccounts = new Map()
+    this.checkinStates = new Map()
+    this.checkinTasks = new Map()
     this.sessionPreferredAccountKey = undefined
     this.sessionMirroredSetting = undefined
     this.persistenceError = undefined
@@ -373,6 +378,7 @@ export class AutoClawRuntime {
         available: usableAccount(a, this.now()) && !failure,
         source: a.source ?? 'desktop',
         ...(a.loginMethod ? { loginMethod: a.loginMethod } : {}),
+        ...(this.checkinStates.has(a.accountKey) ? { checkin: this.checkinStates.get(a.accountKey) } : {}),
         cooldownUntil: failure?.until, error: a.error ? this.safe(a.error) : failure?.message
       }
     }
@@ -633,9 +639,111 @@ export class AutoClawRuntime {
     if (action === 'login/oauth-url') return login.requestOAuthUrl({navigateUri:args.navigateUri, captcha:args.captcha, signal})
     if (action === 'login/oauth') return this.signInWithOAuth(args, signal)
     if (action === 'login/logout') return this.persistPreferredSelection(this.signOut(args.accountKey))
+    if (action === 'checkin') return this.checkin(args, signal)
     throw new AutoClawError(`未知动作: ${action}`, 'INVALID_ACTION')
   }
 
+  /** Check in one account (or all usable accounts when accountKey is omitted). */
+  async checkin(args = {}, signal) {
+    this.assertOpen(signal)
+    await this.scan()
+    const now = this.now()
+    const key = typeof args.accountKey === 'string' && args.accountKey.trim() ? args.accountKey.trim() : ''
+    const targets = key
+      ? this.accounts.filter(a => a.accountKey === key && usableAccount(a, now))
+      : this.accounts.filter(a => usableAccount(a, now))
+    if (key && targets.length === 0) throw new AutoClawError('该账号不可用或已过期，无法签到', 'INVALID_ACCOUNT')
+    for (const account of targets) {
+      await this.checkinOne(account, { signal, force: args.force === true })
+    }
+    return this.snapshot()
+  }
+
+  async checkinOne(account, { signal, force = false } = {}) {
+    const key = account.accountKey
+    const today = checkinBizDate(this.now())
+    const existing = this.checkinStates.get(key)
+    if (!force && existing && existing.bizDate === today && existing.status === 'claimed') {
+      return existing
+    }
+    if (this.checkinTasks.has(key)) return this.checkinTasks.get(key)
+    const token = account.businessToken ?? account.token
+    const run = (async () => {
+      try {
+        const card = await this.fetchCheckinCard(token, { signal: this.signal(signal) })
+        if (!card || !card.cardVisible) {
+          const state = { bizDate: card?.bizDate ?? today, status: 'not_eligible', claimedAmount: 0, claimableAmount: 0, streakDays: 0, checkedAt: this.now() }
+          this.checkinStates.set(key, state)
+          return state
+        }
+        if (card.todayCheckedIn || card.claimStatus === 'claimed') {
+          const state = {
+            bizDate: card.bizDate ?? today,
+            status: 'claimed',
+            claimedAmount: card.claimedAmount || card.claimableAmount || 0,
+            claimableAmount: 0,
+            streakDays: card.streakDays,
+            checkedAt: this.now(),
+          }
+          this.checkinStates.set(key, state)
+          return state
+        }
+        const claimed = await this.claimCheckin(token, { signal: this.signal(signal) })
+        if (!claimed.ok) {
+          const state = {
+            bizDate: card.bizDate ?? today,
+            status: claimed.failure === 'not_eligible' ? 'not_eligible' : 'error',
+            claimedAmount: 0,
+            claimableAmount: card.claimableAmount,
+            streakDays: card.streakDays,
+            checkedAt: this.now(),
+            error: this.safe(claimed.message),
+          }
+          this.checkinStates.set(key, state)
+          return state
+        }
+        this.wallets.invalidate(token)
+        const amount = claimed.claimedAmount || card.claimableAmount || 0
+        const state = {
+          bizDate: claimed.bizDate ?? card.bizDate ?? today,
+          status: 'claimed',
+          claimedAmount: amount,
+          claimableAmount: 0,
+          streakDays: claimed.outcome === 'claimed' ? card.streakDays + 1 : card.streakDays,
+          checkedAt: this.now(),
+        }
+        this.checkinStates.set(key, state)
+        return state
+      } catch (error) {
+        if (this.controller.signal.aborted) throw error
+        const state = {
+          bizDate: today,
+          status: 'error',
+          claimedAmount: 0,
+          claimableAmount: 0,
+          streakDays: 0,
+          checkedAt: this.now(),
+          error: this.safe(error),
+        }
+        this.checkinStates.set(key, state)
+        return state
+      }
+    })().finally(() => {
+      if (this.checkinTasks.get(key) === run) this.checkinTasks.delete(key)
+    })
+    this.checkinTasks.set(key, run)
+    return run
+  }
+
+  /** Best-effort background auto check-in sweep for all usable accounts. */
+  async autoCheckinSweep() {
+    if (this.controller.signal.aborted || !this.settings.autoCheckin) return null
+    try {
+      return await this.checkin({ force: false })
+    } catch {
+      return null
+    }
+  }
   /**
    * Sign in with an SMS code and adopt the result as a local account.
    *
@@ -698,6 +806,7 @@ export class AutoClawRuntime {
     this.activeAccountKey = accountKey
     this.scannedAt = this.now()
     this.forgetAccountCatalog(accountKey)
+    if (this.settings.autoCheckin) void this.checkinOne(entry, { force: false }).catch(() => {})
     return this.snapshot()
   }
 
@@ -729,6 +838,8 @@ export class AutoClawRuntime {
     this.catalogTasks.clear()
     this.walletErrors?.clear()
     this.hydrating.clear()
+    this.checkinStates.clear()
+    this.checkinTasks.clear()
     this.accounts = []
   }
 }

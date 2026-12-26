@@ -56,6 +56,7 @@ export function createApiHandler(runtime) {
     ['login/oauth-url',['POST','login/oauth-url']],
     ['login/oauth',['POST','login/oauth']],
     ['login/logout',['POST','login/logout']],
+    ['checkin',['POST','checkin']],
   ])
   return async (req, res) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/^\/api\/autoclaw\/?/, '').replace(/\/+$/, '')
@@ -90,8 +91,8 @@ export function createManagementTool(runtime) {
   const lossless = value => JSON.parse(JSON.stringify(value))
   return {
     name:'autoclaw_manage',
-    description:'Read AutoClaw connection status, refresh local account/catalog/credit metadata, select a local account, save connector settings, or explicitly test ONE model. test spends upstream credits; use only when the user requests it. Never returns tokens or modifies AutoClaw files.',
-    parameters:{type:'object', properties:{action:{type:'string',enum:['status','refresh','select','settings','test']},accountKey:{type:'string'},model:{type:'string'},settings:{type:'object',description:'Partial connector settings; see status.settings for current values.'}},required:['action'],additionalProperties:false},
+    description:'Read AutoClaw connection status, refresh local account/catalog/credit metadata, select a local account, save connector settings, run daily check-in for one or all accounts, or explicitly test ONE model. test spends upstream credits; use only when the user requests it. Never returns tokens or modifies AutoClaw files.',
+    parameters:{type:'object', properties:{action:{type:'string',enum:['status','refresh','select','settings','test','checkin']},accountKey:{type:'string'},model:{type:'string'},settings:{type:'object',description:'Partial connector settings; see status.settings for current values.'}},required:['action'],additionalProperties:false},
     output:{schema:{type:'object'},render:(_args,value)=>[{type:'text',text:JSON.stringify(value,null,2)}]},
     timeoutMs:60000,
     isConcurrencySafe: args => args?.action === 'status',
@@ -175,6 +176,18 @@ export function apply(ctx, config = {}) {
     }
     runtime.dispose()
   }, 'autoclaw: provider and state')
+
+  // Background daily auto check-in: short startup delay + 30 min sweep across midnight.
+  ctx.effect(() => {
+    const startup = setTimeout(() => { void runtime.autoCheckinSweep() }, 5_000)
+    startup.unref?.()
+    const periodic = setInterval(() => { void runtime.autoCheckinSweep() }, 30 * 60_000)
+    periodic.unref?.()
+    return () => {
+      clearTimeout(startup)
+      clearInterval(periodic)
+    }
+  }, 'autoclaw: daily auto check-in')
 
   ctx.on?.('loader/volatile-update', () => {
     try {

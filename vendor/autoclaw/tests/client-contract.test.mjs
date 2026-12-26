@@ -221,11 +221,14 @@ test('add-account entry rescans local sign-ins and offers in-panel sign-in', () 
   assert.ok(source.includes("t('account.addHint')"))
   assert.ok(!source.includes("'/check-in'"))
   // Sign-in is a real, verified surface now: SMS code and WeChat, both gated by
-  // the upstream captcha. It must not invent a check-in or a token export.
+  // the upstream captcha. Check-in uses the verified /checkin route and is
+  // independent of the sign-in flow; the panel must never offer token export.
   assert.ok(source.includes("'/login/send-code'"), 'the SMS step must call its own endpoint')
   assert.ok(source.includes("'/login/code'"), 'the code exchange must call its own endpoint')
   assert.ok(source.includes("'/login/oauth-url'"), 'the WeChat path must request a real OAuth URL')
-  assert.ok(!/check-?in/i.test(source), 'no check-in flow may appear')
+  assert.ok(source.includes("'/checkin'"), 'check-in must use the real POST /api/autoclaw/checkin route')
+  assert.ok(source.includes("'checkin.run'") && source.includes("'checkin.runAll'") && source.includes("'settings.autoCheckin'"))
+  assert.ok(!source.includes("'/check-in'"), 'no legacy check-in path may remain')
   assert.ok(!/exportToken|downloadToken|copyToken/i.test(source), 'the panel must never offer token export')
 })
 
@@ -458,6 +461,7 @@ test('styles, accessible dialog and artwork have structural safeguards', () => {
   assert.ok(source.includes("'aria-describedby': receipt ? undefined : noticeId"))
   assert.ok(!source.includes('setInterval('))
   assert.ok(!source.includes("'/check-in'"))
+  assert.ok(source.includes("'/checkin'"))
   assert.match(icon, /width="36" height="36" viewBox="0 0 36 36"/)
   assert.ok(!/<(?:script|style|image|foreignObject|text|animate|rect)\b|\bon\w+\s*=/i.test(icon))
   assert.ok(Buffer.byteLength(icon) < 256 * 1024)

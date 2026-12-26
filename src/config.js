@@ -171,6 +171,10 @@ const autoclawSchema = mark({
       default: true,
       description: text('Automatically fail over to another signed-in AutoClaw account.', '失败时自动切换到其它已登录的 AutoClaw 账号。'),
     }),
+    autoCheckin: leaf('boolean', {
+      default: true,
+      description: text('Automatically claim daily check-in credits for all signed-in AutoClaw accounts.', '自动为所有已登录的 AutoClaw 账号执行每日签到领取积分。'),
+    }),
     showComposerCredits: leaf('boolean', {
       default: true,
       description: text('Show AutoClaw credits near the composer.', '在输入框附近显示 AutoClaw 积分。'),

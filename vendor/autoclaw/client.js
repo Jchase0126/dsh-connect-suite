@@ -85,6 +85,7 @@ window.__ModuleLoader__.load({
     "models.empty": "No models available. Rescan to reload the catalog.",
     "settings.title": "Connection preferences",
     "settings.autoFailover": "Switch to another available account after an account failure",
+    "settings.autoCheckin": "Automatically claim daily check-in credits for all signed-in accounts",
     "settings.composerCredits": "Show AutoClaw credits",
     "settings.creditsPosition": "Credits position",
     "settings.creditsPosition.input": "In the input bar",
@@ -147,6 +148,15 @@ window.__ModuleLoader__.load({
     "account.use": "Use",
     "account.sourceDesktop": "Desktop",
     "account.sourceLogin": "Signed in",
+    "checkin.run": "Check in",
+    "checkin.runAll": "Check in now",
+    "checkin.running": "Checking in…",
+    "checkin.claimed": "Checked in +{amount}",
+    "checkin.claimedDone": "Checked in today",
+    "checkin.streak": "{days}d streak",
+    "checkin.notEligible": "Not eligible",
+    "checkin.error": "Check-in failed",
+    "checkedIn": "Check-in completed.",
     "link.account": "Account",
     "link.gateway": "Gateway",
     "link.models": "Models"
@@ -222,6 +232,7 @@ window.__ModuleLoader__.load({
     "models.empty": "暂无可用模型，请重新扫描以加载目录。",
     "settings.title": "连接偏好",
     "settings.autoFailover": "账号请求失败后切换到其他可用账号",
+    "settings.autoCheckin": "每日自动为所有已登录账号签到领取积分",
     "settings.composerCredits": "显示 AutoClaw 积分",
     "settings.creditsPosition": "积分显示位置",
     "settings.creditsPosition.input": "输入框",
@@ -284,6 +295,15 @@ window.__ModuleLoader__.load({
     "account.use": "设为当前",
     "account.sourceDesktop": "桌面端",
     "account.sourceLogin": "面板登录",
+    "checkin.run": "签到",
+    "checkin.runAll": "立即签到",
+    "checkin.running": "签到中…",
+    "checkin.claimed": "今日已签 +{amount}",
+    "checkin.claimedDone": "今日已签",
+    "checkin.streak": "连签 {days} 天",
+    "checkin.notEligible": "暂不符合签到",
+    "checkin.error": "签到失败",
+    "checkedIn": "签到已完成。",
     "link.account": "账号",
     "link.gateway": "网关",
     "link.models": "模型"
@@ -598,7 +618,7 @@ window.__ModuleLoader__.load({
               return result
             }
             adopt(result)
-            publish({ notice: action === 'refresh' ? (result.refreshing ? 'refreshPending' : 'refreshed') : action === 'save' ? 'saved' : 'accountChanged' })
+            publish({ notice: action === 'refresh' ? (result.refreshing ? 'refreshPending' : 'refreshed') : action === 'save' ? 'saved' : action === 'checkin' ? 'checkedIn' : 'accountChanged' })
             return result
           } catch (error) {
             if (revision === version && !disposed && (!controller.signal.aborted || error.code === 'timeout')) {
@@ -656,6 +676,7 @@ window.__ModuleLoader__.load({
         requestLoginUrl: navigateUri => mutate('login-url', '/login/oauth-url', { navigateUri }),
         completeLogin: (code, state, navigateUri) => mutate('login-oauth', '/login/oauth', { code, state, navigateUri }),
         signOut: accountKey => mutate('logout', '/login/logout', { accountKey }),
+        checkin: accountKey => mutate('checkin', '/checkin', accountKey ? { accountKey } : {}),
         dispose() {
           if (disposed) return
           stopPoll()
@@ -670,6 +691,7 @@ window.__ModuleLoader__.load({
     function copySettings(settings) {
       return {
         autoFailover: settings.autoFailover === true,
+        autoCheckin: settings.autoCheckin !== false,
         showComposerCredits: settings.showComposerCredits === true,
         creditsPosition: settings.creditsPosition === 'below' ? 'below' : 'input',
         refreshIntervalSeconds: String(settings.refreshIntervalSeconds),
@@ -838,7 +860,10 @@ window.__ModuleLoader__.load({
               !preferredExists && preference ? h('option', { value: preference, disabled: true }, preference + ' · ' + t('account.unavailable')) : null,
               accounts.map(account => h('option', { key: account.accountKey, value: account.accountKey, disabled: !account.hasCredential || account.expired },
                 (account.label || account.phone || account.accountKey) + ' · ' + AccountStatus({ account, t, language }) + (account.active ? ' · ' + t('account.active') : '')))),
-            h(Button, { onClick: () => { void store.refresh() }, disabled: busy }, t(busy ? 'account.adding' : 'account.add')))),
+            h(Button, { onClick: () => { void store.refresh() }, disabled: busy }, t(busy ? 'account.adding' : 'account.add')),
+            accounts.some(account => account.available)
+              ? h(Button, { onClick: () => { void store.checkin() }, disabled: busy }, t(state.action === 'checkin' ? 'checkin.running' : 'checkin.runAll'))
+              : null)),
 
         !snapshot.signedIn || expired(snapshot, Date.now()) ? h('p', { className: 'ac-feedback', 'data-tone': 'error' }, t('connection.loginHint')) : null,
         snapshot.persistenceError ? h('p', { className: 'ac-feedback', 'data-tone': 'warn', role: 'status' }, t('account.persistenceError', { error: snapshot.persistenceError })) : null,
@@ -863,10 +888,24 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'ac-account-badges' },
                     h('span', { className: 'ac-badge', 'data-tone': account.available ? 'active' : 'warn' }, AccountStatus({ account, t, language })),
                     h('span', { className: 'ac-badge' }, t(account.source === 'login' ? 'account.sourceLogin' : 'account.sourceDesktop')),
+                    account.checkin && account.checkin.status === 'claimed'
+                      ? h('span', { className: 'ac-badge', 'data-tone': 'active' }, account.checkin.claimedAmount > 0 ? t('checkin.claimed', { amount: formatNumber(account.checkin.claimedAmount, language) }) : t('checkin.claimedDone'))
+                      : account.checkin && account.checkin.status === 'not_eligible'
+                        ? h('span', { className: 'ac-badge' }, t('checkin.notEligible'))
+                        : account.checkin && account.checkin.status === 'error'
+                          ? h('span', { className: 'ac-badge', 'data-tone': 'warn' }, t('checkin.error'))
+                          : null,
+                    account.checkin && account.checkin.streakDays > 0
+                      ? h('span', { className: 'ac-badge' }, t('checkin.streak', { days: account.checkin.streakDays }))
+                      : null,
                     account.active && !account.selected ? h('span', { className: 'ac-badge', 'data-tone': 'active' }, t('account.active')) : null,
                     account.selected ? h('span', { className: 'ac-badge' }, t('account.selected')) : null),
-                  account.error ? h(ErrorLine, null, t('account.error', { account: name, error: account.error })) : null),
+                  account.error ? h(ErrorLine, null, t('account.error', { account: name, error: account.error })) : null,
+                  account.checkin && account.checkin.error ? h(ErrorLine, null, account.checkin.error) : null),
                 h('div', { className: 'ac-account-actions' },
+                  account.available && !(account.checkin && account.checkin.status === 'claimed')
+                    ? h(Button, { onClick: () => { void store.checkin(account.accountKey) }, disabled: busy }, t(state.action === 'checkin' ? 'checkin.running' : 'checkin.run'))
+                    : null,
                   !account.selected && account.hasCredential && !account.expired
                     ? h(Button, { onClick: () => { void store.selectAccount(account.accountKey) }, disabled: busy || !snapshot.canSave }, t('account.use'))
                     : null,
@@ -1348,6 +1387,7 @@ window.__ModuleLoader__.load({
           label: translate => translate('settings.title'),
           render: () => draftState ? h('div', { className: 'ac-stack' },
             h('label', { className: 'ac-check' }, h(Switch, { label: t('settings.autoFailover'), checked: draftState.value.autoFailover, disabled, onChange: value => update('autoFailover', value) }), h('span', null, t('settings.autoFailover'))),
+            h('label', { className: 'ac-check' }, h(Switch, { label: t('settings.autoCheckin'), checked: draftState.value.autoCheckin, disabled, onChange: value => update('autoCheckin', value) }), h('span', null, t('settings.autoCheckin'))),
             h('label', { className: 'ac-check' }, h(Switch, { label: t('settings.composerCredits'), checked: draftState.value.showComposerCredits, disabled, onChange: value => update('showComposerCredits', value) }), h('span', null, t('settings.composerCredits'))),
             h('div', { className: 'ac-row' },
               h('label', { htmlFor: positionId }, t('settings.creditsPosition')),
