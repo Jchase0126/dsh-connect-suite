@@ -91,29 +91,43 @@ test('normalizeQuotaLimits: 无 limits 数组时返回 undefined，空数组是�
   assert.deepEqual(normalizeQuotaLimits({ code: 0, data: { limits: [] } }), [])
 })
 
-test('fetchQuotaLimits: GET 官方端点，authorization 是原始 JWT（不加 Bearer）', async () => {
-  let seen
+test('fetchQuotaLimits: 按渠道走 bigmodel.cn / api.z.ai，authorization 用平台业务凭据', async () => {
+  const seen = []
   const fetchImpl = async (url, init) => {
-    seen = { url: String(url), init }
+    seen.push({ url: String(url), init })
     return jsonResponse({
       code: 200,
-      data: { limits: [{ type: 'TOKENS_LIMIT', unit: 3, number: 100, usage: 40, percentage: 40, nextResetTime: 1_760_000_100_000 }] },
+      success: true,
+      data: {
+        limits: [
+          { type: 'CREDIT_LIMIT', unit: 3, number: 5, usage: 2000, currentValue: 702, remaining: 1297, percentage: 35, nextResetTime: 1_760_000_100_000 },
+          { type: 'CREDIT_LIMIT', unit: 6, number: 1, usage: 10000, currentValue: 2140, remaining: 7859, percentage: 21, nextResetTime: 1_760_600_100_000 },
+        ],
+        level: 'lite',
+      },
     })
   }
-  const result = await fetchQuotaLimits(credential, fetchImpl)
-  assert.equal(seen.url, 'https://zcode.z.ai/api/monitor/usage/quota/limit')
-  assert.equal(seen.init.method, 'GET')
-  assert.equal(headerOf(seen.init.headers, 'authorization'), 'ZCODE_RAW_JWT')
-  assert.match(String(headerOf(seen.init.headers, 'x-device-mid')), /DEVICE_MID_FOR_TEST/)
-  assert.equal(result.limits.length, 1)
-  assert.equal(result.limits[0].remainingPercent, 60)
-  assert.equal(typeof result.fetchedAt, 'number')
+  const cnResult = await fetchQuotaLimits({ ...credential, login_channel: 'bigmodel' }, fetchImpl)
+  assert.equal(seen[0].url, 'https://bigmodel.cn/api/monitor/usage/quota/limit')
+  assert.equal(seen[0].init.method, 'GET')
+  assert.equal(headerOf(seen[0].init.headers, 'authorization'), 'BIGMODEL_ACCESS_TOKEN')
+  assert.match(String(headerOf(seen[0].init.headers, 'x-device-mid')), /DEVICE_MID_FOR_TEST/)
+  assert.equal(cnResult.limits.length, 2)
+  assert.equal(cnResult.limits[0].remainingPercent, 65)
+  assert.equal(cnResult.limits[1].remainingPercent, 79)
+  assert.equal(typeof cnResult.fetchedAt, 'number')
+
+  const intlResult = await fetchQuotaLimits({ ...credential, login_channel: 'zai' }, fetchImpl)
+  assert.equal(seen[1].url, 'https://api.z.ai/api/monitor/usage/quota/limit')
+  assert.equal(headerOf(seen[1].init.headers, 'authorization'), 'BIGMODEL_ACCESS_TOKEN')
+  assert.equal(intlResult.limits.length, 2)
 })
 
 test('fetchQuotaLimits: 缺登录、网络失败、上游业务失败、坏响应都抛可读中文错误', async () => {
   let called = 0
   const neverFetch = async () => { called += 1; throw new Error('不应发请求') }
-  await assert.rejects(() => fetchQuotaLimits({}, neverFetch), /缺少 ZCode 登录凭据/)
+  await assert.rejects(() => fetchQuotaLimits({}, neverFetch), /缺少平台业务凭据/)
+  await assert.rejects(() => fetchQuotaLimits({ zcode_jwt: 'jwt-only' }, neverFetch), /缺少平台业务凭据/)
   assert.equal(called, 0)
 
   await assert.rejects(

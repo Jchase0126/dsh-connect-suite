@@ -1202,6 +1202,8 @@ test('实时额度：5 小时 / 每周 / 月工具窗口映射与排序稳定', 
   const panel = buildPanel()
   assert.deepEqual(panel.quotaLimitMeta({ type: 'TOKENS_LIMIT', unit: 3 }), { key: 'five-hour', label: '5 小时额度', rank: 0 })
   assert.deepEqual(panel.quotaLimitMeta({ type: 'TOKENS_LIMIT', unit: 6 }), { key: 'weekly', label: '每周额度', rank: 1 })
+  assert.deepEqual(panel.quotaLimitMeta({ type: 'CREDIT_LIMIT', unit: 3, number: 5 }), { key: 'five-hour', label: '5 小时额度', rank: 0 })
+  assert.deepEqual(panel.quotaLimitMeta({ type: 'CREDIT_LIMIT', unit: 6, number: 1 }), { key: 'weekly', label: '每周额度', rank: 1 })
   assert.deepEqual(panel.quotaLimitMeta({ type: 'TIME_LIMIT', unit: 5 }), { key: 'monthly-tools', label: '每月工具调用', rank: 2 })
   assert.equal(panel.quotaLimitMeta({ type: 'TOKENS_LIMIT', unit: 99 }).label, 'Token 额度（单位 99）')
   assert.equal(panel.quotaLimitMeta({ type: 'UNKNOWN' }).label, '其他额度')
@@ -1236,6 +1238,33 @@ test('UsageLimitRow: 5 小时窗口显示剩余比例、剩余/总量、重置�
   assert.equal(bars[0].children[0].props.style.width, '75%')
   assert.equal(bars[0].props['data-low'], false)
   assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-bar').length, 0)
+})
+
+test('UsageLimitRow: 官方 CREDIT_LIMIT 实测形状（usage 为总量、number 为窗口时长）正确渲染', () => {
+  const panel = buildPanel()
+  const resetAt = Date.now() + 3 * 3_600_000
+  const fiveHour = panel.render(panel.UsageLimitRow({
+    limit: {
+      type: 'CREDIT_LIMIT', unit: 3, number: 5, usage: 2000, currentValue: 702,
+      remaining: 1297, percentage: 35, remainingPercent: 65, nextResetTime: resetAt,
+    },
+  }))
+  const fiveText = textOf(fiveHour)
+  assert.match(fiveText, /5 小时额度/)
+  assert.match(fiveText, /剩余 65%/)
+  assert.match(fiveText, /已用 35%/)
+  assert.match(fiveText, new RegExp(`剩余 ${(1297).toLocaleString()} / ${(2000).toLocaleString()}`))
+
+  const weekly = panel.render(panel.UsageLimitRow({
+    limit: {
+      type: 'CREDIT_LIMIT', unit: 6, number: 1, usage: 10000, currentValue: 2140,
+      remaining: 7859, percentage: 21, remainingPercent: 79, nextResetTime: resetAt,
+    },
+  }))
+  const weeklyText = textOf(weekly)
+  assert.match(weeklyText, /每周额度/)
+  assert.match(weeklyText, /剩余 79%/)
+  assert.match(weeklyText, new RegExp(`剩余 ${(7859).toLocaleString()} / ${(10000).toLocaleString()}`))
 })
 
 test('UsageLimitRow: 已用 95% 时剩余 5% 标红（不能把已用比例当剩余）', () => {

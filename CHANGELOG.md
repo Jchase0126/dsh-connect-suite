@@ -6,6 +6,18 @@
 
 暂无未发布改动。
 
+## [1.2.3] — 2026-12-26
+
+### 修复
+
+- **ZCode Start Plan 实时额度 HTTP 404**：官方实时额度接口位于平台业务域名（国内 `bigmodel` 走 `https://bigmodel.cn/api/monitor/usage/quota/limit`，国际 `zai` 走 `https://api.z.ai/api/monitor/usage/quota/limit`），而不是 `zcode.z.ai`；且鉴权使用平台业务凭据 `bigmodel_access_token`（不再误传 `zcode_jwt`）。
+- **ZCode 实时额度 `CREDIT_LIMIT` 解析与展示**：支持官方实测返回的 `CREDIT_LIMIT` 窗口类型，正确将 `unit=3` 映射为「5 小时额度」、`unit=6` 映射为「每周额度」，并按真实字段语义将 `usage` 识别为总量、`currentValue` 识别为已用、`number` 识别为窗口时长，避免剩余/总量显示错位。
+
+### 验证
+
+- `npm run verify`（22/22）、`npm run test:upstream:zcode`（371/371）、AutoClaw 客户端契约测试（19/19）全部通过。
+- 已在真实 `bigmodel` 账号上执行只读实时额度查询实测，成功返回 5 小时与每周额度窗口。
+
 ## [1.2.2] — 2026-12-26
 
 ### 变更

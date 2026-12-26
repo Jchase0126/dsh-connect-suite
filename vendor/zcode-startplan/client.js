@@ -369,19 +369,25 @@ window.__ModuleLoader__.load({
     function quotaLimitMeta(limit) {
       const type = typeof limit?.type === 'string' ? limit.type.toUpperCase() : ''
       const unit = Number(limit?.unit)
-      if (type === 'TOKENS_LIMIT' && unit === 3) return { key: 'five-hour', label: '5 小时额度', rank: 0 }
-      if (type === 'TOKENS_LIMIT' && unit === 6) return { key: 'weekly', label: '每周额度', rank: 1 }
+      const windowCount = Number(limit?.number)
+      if ((type === 'TOKENS_LIMIT' || type === 'CREDIT_LIMIT') && unit === 3) {
+        const hours = Number.isFinite(windowCount) && windowCount > 0 && windowCount < 100 ? windowCount : 5
+        return { key: 'five-hour', label: `${hours} 小时额度`, rank: 0 }
+      }
+      if ((type === 'TOKENS_LIMIT' || type === 'CREDIT_LIMIT') && unit === 6) return { key: 'weekly', label: '每周额度', rank: 1 }
       if (type === 'TIME_LIMIT' && unit === 5) return { key: 'monthly-tools', label: '每月工具调用', rank: 2 }
       if (type === 'TOKENS_LIMIT') return { key: `tokens-${unit}`, label: `Token 额度（单位 ${Number.isFinite(unit) ? unit : '?'}）`, rank: 3 }
+      if (type === 'CREDIT_LIMIT') return { key: `credit-${unit}`, label: `积分额度（单位 ${Number.isFinite(unit) ? unit : '?'}）`, rank: 3 }
       if (type === 'TIME_LIMIT') return { key: `time-${unit}`, label: `次数额度（单位 ${Number.isFinite(unit) ? unit : '?'}）`, rank: 3 }
-      return { key: `other-${type || 'unknown'}`, label: '其他额度', rank: 4 }
+      return { key: `other-${type || 'unknown'}-${Number.isFinite(unit) ? unit : 'na'}`, label: '其他额度', rank: 4 }
     }
 
     function formatQuotaAmount(value, limit) {
       if (value === null || value === undefined || value === '') return '—'
       const n = Number(value)
       if (!Number.isFinite(n)) return '—'
-      return String(limit?.type ?? '').toUpperCase() === 'TIME_LIMIT'
+      const type = String(limit?.type ?? '').toUpperCase()
+      return type === 'TIME_LIMIT' || type === 'CREDIT_LIMIT'
         ? Math.round(n).toLocaleString()
         : formatTokens(n)
     }
@@ -423,9 +429,18 @@ window.__ModuleLoader__.load({
         const n = Number(value)
         return Number.isFinite(n) ? n : null
       }
-      const total = numeric(limit?.number)
-      const used = numeric(limit?.usage ?? limit?.currentValue)
+      const type = String(limit?.type ?? '').toUpperCase()
+      const usageVal = numeric(limit?.usage)
+      const currentVal = numeric(limit?.currentValue)
+      const numberVal = numeric(limit?.number)
       const explicitRemaining = numeric(limit?.remaining)
+      const usageIsTotal = type === 'CREDIT_LIMIT'
+        || (usageVal !== null && usageVal > 0 && (
+          (currentVal !== null && explicitRemaining !== null && Math.abs((currentVal + explicitRemaining) - usageVal) <= Math.max(2, usageVal * 0.05))
+          || (explicitRemaining !== null && explicitRemaining <= usageVal && (numberVal === null || numberVal < explicitRemaining))
+        ))
+      const total = usageIsTotal ? usageVal : numberVal
+      const used = usageIsTotal ? currentVal : (usageVal ?? currentVal)
       const remaining = explicitRemaining !== null
         ? explicitRemaining
         : total !== null && used !== null

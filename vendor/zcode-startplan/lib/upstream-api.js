@@ -20,7 +20,6 @@ import {
   ZCODE_MARKETING_TOUCH_URL,
   ZCODE_OAUTH_CLI_INIT_URL,
   ZCODE_ORIGIN,
-  ZCODE_QUOTA_LIMIT_URL,
   ZCODE_APP_VERSION_FALLBACK,
   ZCODE_FALLBACK_MODELS,
   buildZcodeHeaders,
@@ -29,6 +28,7 @@ import {
   toEpochMs,
   zcodeCredentialAppVersion,
   zcodeOauthCliPollUrl,
+  zcodeQuotaLimitUrl,
   zcodeVersionGatedAppVersion,
 } from './upstream.js'
 import { mergeModelSources } from './model-catalog.js'
@@ -1072,6 +1072,10 @@ export function normalizeQuotaLimits(payload) {
     const percentage = rawPercentage === undefined ? null : clampPercent(rawPercentage)
     let remainingPercent = null
     if (percentage !== null) remainingPercent = clampPercent(100 - percentage)
+    else if (
+      remaining !== undefined && usage !== undefined && usage > 0 && remaining <= usage
+      && (number === undefined || number < remaining)
+    ) remainingPercent = clampPercent((remaining / usage) * 100)
     else if (remaining !== undefined && number !== undefined && number > 0) remainingPercent = clampPercent((remaining / number) * 100)
     const rawReset = looseNumber(item.nextResetTime ?? item.next_reset_time)
     const resetMs = rawReset === undefined ? 0 : toEpochMs(rawReset)
@@ -1096,23 +1100,30 @@ export function normalizeQuotaLimits(payload) {
 /**
  * 拉取官方编程套餐实时额度。
  *
- * ⚠ 该端点用**原始 zcode_jwt** 做 `authorization` 头（官方 `Np(t)` 即
- * `{authorization:t.authorization}`），不是 `Bearer ...`；其余客户端指纹头
- * 与官方请求一致。失败抛中文 Error，成功返回 `{limits,fetchedAt}`。
+ * ⚠ 实时额度端点不在 `zcode.z.ai`（那里会 404），而是按渠道打向平台业务域名：
+ * - 国内 `bigmodel`：`https://bigmodel.cn/api/monitor/usage/quota/limit`
+ * - 国际 `zai`：`https://api.z.ai/api/monitor/usage/quota/limit`
+ * 鉴权使用平台业务凭据 `bigmodel_access_token`（`authorization` 头，不能用
+ * `zcode_jwt`，否则上游会回 401）。失败抛中文 Error，成功返回 `{limits,fetchedAt}`。
  */
 export async function fetchQuotaLimits(credential, fetchImpl = globalThis.fetch) {
-  const token = typeof credential?.zcode_jwt === 'string' ? credential.zcode_jwt.trim() : ''
-  if (token.length === 0) throw new Error('缺少 ZCode 登录凭据，请先重新登录')
+  const accessToken = typeof credential?.bigmodel_access_token === 'string'
+    ? credential.bigmodel_access_token.trim()
+    : ''
+  if (accessToken.length === 0) {
+    throw new Error('当前账号缺少平台业务凭据（bigmodel_access_token），请重新登录后再查询实时额度')
+  }
   const headers = buildZcodeHeaders(credential, {
     json: false,
     appVersion: zcodeVersionGatedAppVersion(credential),
   })
   delete headers.Authorization
   delete headers.authorization
-  headers.authorization = token
+  headers.authorization = accessToken
+  const quotaUrl = zcodeQuotaLimitUrl(credential)
   let response
   try {
-    response = await fetchWithTimeout(fetchImpl, ZCODE_QUOTA_LIMIT_URL, { method: 'GET', headers }, 15_000)
+    response = await fetchWithTimeout(fetchImpl, quotaUrl, { method: 'GET', headers }, 15_000)
   } catch (error) {
     throw new Error(`额度查询网络失败：${error instanceof Error ? error.message : String(error)}`)
   }

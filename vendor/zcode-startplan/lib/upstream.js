@@ -46,8 +46,24 @@ export const ZCODE_MARKETING_TOUCH_URL = `${ZCODE_ORIGIN}/api/v1/marketing/touch
 /** 领取活动（需要 Authorization + 一次性 captcha）。 */
 export const ZCODE_BILLING_CLAIM_URL = `${ZCODE_ORIGIN}/api/v1/zcode-plan/billing/claim`
 
+/** BigModel 平台 origin（智谱开放平台，官方 `buildBigModelApiUrl`）。 */
+export const BIGMODEL_ORIGIN = 'https://bigmodel.cn'
+
+/** Z.ai 业务平台 origin（国际站，官方 `buildRuntimeZaiBusinessUrl`）。 */
+export const ZAI_API_ORIGIN = 'https://api.z.ai'
+
 /** 官方编程套餐实时额度（5 小时 / 每周 / 工具月额度）。 */
-export const ZCODE_QUOTA_LIMIT_URL = `${ZCODE_ORIGIN}/api/monitor/usage/quota/limit`
+export const BIGMODEL_QUOTA_LIMIT_URL = `${BIGMODEL_ORIGIN}/api/monitor/usage/quota/limit`
+export const ZAI_QUOTA_LIMIT_URL = `${ZAI_API_ORIGIN}/api/monitor/usage/quota/limit`
+export const ZCODE_QUOTA_LIMIT_URL = BIGMODEL_QUOTA_LIMIT_URL
+
+/** 按账号登录渠道解析官方实时额度端点：`zai` 走 `api.z.ai`，其余走 `bigmodel.cn`。 */
+export function zcodeQuotaLimitUrl(credential) {
+  const channel = typeof credential?.login_channel === 'string'
+    ? credential.login_channel.trim().toLowerCase()
+    : ''
+  return channel === 'zai' ? ZAI_QUOTA_LIMIT_URL : BIGMODEL_QUOTA_LIMIT_URL
+}
 
 /** 官方主动重置额度：`/status` 只读查询，`/use` 消耗一次（本插件不自动调用）。 */
 export const ZCODE_CODING_PLAN_RESET_URL = `${ZCODE_ORIGIN}/api/v1/coding-plan/reset`
