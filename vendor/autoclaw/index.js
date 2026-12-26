@@ -1,3 +1,5 @@
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { AutoClawRuntime } from './src/runtime.js'
 import { createHttpAdapter } from './src/provider.js'
 import { fetchModelConfig } from './src/adapter.js'
@@ -42,7 +44,19 @@ async function readBody(req, signal, limit = 64000) {
  * with a TypeError and an empty 500 response.
  */
 export function createApiHandler(runtime) {
-  const actions = new Map([['status',['GET','status']],['refresh',['POST','refresh']],['accounts/select',['POST','select']],['settings',['POST','settings']],['test',['POST','test']]])
+  const actions = new Map([
+    ['status',['GET','status']],
+    ['refresh',['POST','refresh']],
+    ['accounts/select',['POST','select']],
+    ['settings',['POST','settings']],
+    ['test',['POST','test']],
+    ['login/config',['POST','login/config']],
+    ['login/send-code',['POST','login/send-code']],
+    ['login/code',['POST','login/code']],
+    ['login/oauth-url',['POST','login/oauth-url']],
+    ['login/oauth',['POST','login/oauth']],
+    ['login/logout',['POST','login/logout']],
+  ])
   return async (req, res) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/^\/api\/autoclaw\/?/, '').replace(/\/+$/, '')
     const match = actions.get(path)
@@ -125,7 +139,8 @@ export function apply(ctx, config = {}) {
   let attachments
   let persist
   const currentConfig = () => (typeof config?.get === 'function' ? config.get() : config) ?? {}
-  const runtime = new AutoClawRuntime({config:currentConfig(),onModelsChanged:()=>ctx.emit?.('llm/models-updated',PROVIDER_ID),persist:async next => {
+  const sessionStorePath = join(homedir(), '.dsh', 'autoclaw-accounts.json')
+  const runtime = new AutoClawRuntime({config:currentConfig(),sessionStorePath,onModelsChanged:()=>ctx.emit?.('llm/models-updated',PROVIDER_ID),persist:async next => {
     if (!persist) throw Object.assign(new Error('此 profile 未提供配置保存服务'), {code:'CONFIG_READ_ONLY'})
     await persist(next)
   }})

@@ -128,7 +128,13 @@
     "login.startWechat": "Get WeChat link",
     "login.openWechat": "Open authorisation page",
     "login.checkAgain": "Done, refresh",
+    "login.wechatCallback": "Callback URL or code",
+    "login.wechatCallbackPlaceholder": "Paste redirected URL (?code=…) or code",
+    "login.completeWechat": "Complete WeChat sign-in",
     "loginDone": "Signed in",
+    "account.use": "Use",
+    "account.sourceDesktop": "Desktop",
+    "account.sourceLogin": "Signed in",
     "link.account": "Account",
     "link.gateway": "Gateway",
     "link.models": "Models"

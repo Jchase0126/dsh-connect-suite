@@ -128,7 +128,13 @@
     "login.startWechat": "获取微信登录链接",
     "login.openWechat": "打开微信授权页",
     "login.checkAgain": "我已完成，刷新",
+    "login.wechatCallback": "回调链接或授权码",
+    "login.wechatCallbackPlaceholder": "粘贴授权后跳转的链接或授权码",
+    "login.completeWechat": "完成微信登录",
     "loginDone": "登录成功",
+    "account.use": "设为当前",
+    "account.sourceDesktop": "桌面端",
+    "account.sourceLogin": "面板登录",
     "link.account": "账号",
     "link.gateway": "网关",
     "link.models": "模型"

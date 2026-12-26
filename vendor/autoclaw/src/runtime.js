@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { discoverAccounts, usableAccount } from './accounts.js'
 import { readAccountModelCatalog, decodeJwtExpMs } from './credential.js'
 import { fetchModelConfig, FALLBACK_MODELS } from './adapter.js'
@@ -20,6 +22,9 @@ export class AutoClawRuntime {
     this.persist = options.persist
     this.wallets = createWalletCache({fetcher: options.fetchWallet, now: this.now})
     this.accounts = []
+    this.sessionStorePath = typeof options.sessionStorePath === 'string' && options.sessionStorePath.trim() ? options.sessionStorePath.trim() : null
+    this.loginAccounts = new Map()
+    this.loadLoginAccounts()
     this.catalogs = new Map()
     this.refreshTasks = new Map()
     this.hydrating = new Set()
@@ -34,6 +39,68 @@ export class AutoClawRuntime {
     this.scannedAt = undefined
     this.controller = new AbortController()
     this.settingsQueue = Promise.resolve()
+  }
+
+  /** Load plugin-owned in-panel login sessions (never touches AutoClaw desktop app files). */
+  loadLoginAccounts() {
+    if (!this.sessionStorePath || !existsSync(this.sessionStorePath)) return
+    try {
+      const raw = JSON.parse(readFileSync(this.sessionStorePath, 'utf8'))
+      const list = Array.isArray(raw?.accounts) ? raw.accounts : Array.isArray(raw) ? raw : []
+      for (const item of list) {
+        if (!item || typeof item.accountKey !== 'string' || !item.accountKey || typeof item.token !== 'string' || !item.token) continue
+        this.loginAccounts.set(item.accountKey, {
+          accountKey: item.accountKey,
+          accountId: typeof item.accountId === 'string' ? item.accountId : undefined,
+          phone: typeof item.phone === 'string' ? item.phone : undefined,
+          label: typeof item.label === 'string' ? item.label : (item.phone ? maskPhone(item.phone) : undefined),
+          token: item.token,
+          businessToken: typeof item.businessToken === 'string' ? item.businessToken : item.token,
+          inferenceToken: typeof item.inferenceToken === 'string' ? item.inferenceToken : item.token,
+          refreshToken: typeof item.refreshToken === 'string' ? item.refreshToken : undefined,
+          expiresAt: typeof item.expiresAt === 'number' ? item.expiresAt : decodeJwtExpMs(item.token),
+          hasCredential: true,
+          active: false,
+          source: 'login',
+          loginMethod: typeof item.loginMethod === 'string' ? item.loginMethod : undefined,
+        })
+      }
+      if (this.loginAccounts.size > 0) this.accounts = [...this.loginAccounts.values()]
+    } catch {
+      // Corrupt or unreadable session cache must never block startup.
+    }
+  }
+
+  /** Atomically persist plugin-owned in-panel login sessions with user-only permissions. */
+  saveLoginAccounts() {
+    if (!this.sessionStorePath) return
+    try {
+      mkdirSync(dirname(this.sessionStorePath), { recursive: true, mode: 0o700 })
+      const tmp = `${this.sessionStorePath}.${process.pid}.${Date.now()}.tmp`
+      const payload = JSON.stringify({ version: 1, accounts: [...this.loginAccounts.values()] }, null, 2)
+      writeFileSync(tmp, payload, { encoding: 'utf8', mode: 0o600 })
+      renameSync(tmp, this.sessionStorePath)
+    } catch {
+      // Best-effort persistence: in-memory session still works for this process.
+    }
+  }
+
+  /** Merge desktop-discovered accounts with plugin-owned in-panel login accounts. */
+  mergeAccounts(discovered) {
+    const unique = new Map()
+    for (const a of discovered) {
+      if (a && typeof a.accountKey === 'string') {
+        unique.set(a.accountKey, { ...a, source: a.source ?? 'desktop' })
+      }
+    }
+    for (const [key, entry] of this.loginAccounts.entries()) {
+      unique.set(key, { ...entry, source: 'login' })
+    }
+    const merged = [...unique.values()]
+    if (this.activeAccountKey && unique.has(this.activeAccountKey)) {
+      for (const account of merged) account.active = account.accountKey === this.activeAccountKey
+    }
+    return merged
   }
 
   signal(signal) {return signal ? AbortSignal.any([this.controller.signal, signal]) : this.controller.signal}
@@ -124,17 +191,15 @@ export class AutoClawRuntime {
     if (!force && this.scannedAt !== undefined && this.now() - this.scannedAt < 60000) return
     this.scanTask = Promise.resolve().then(() => this.scanner()).then(accounts => {
       this.assertOpen()
-      const unique = new Map()
-      for (const a of accounts) if (a && typeof a.accountKey === 'string') unique.set(a.accountKey, {...a})
       this.scannedAt = this.now()
       this.scanError = undefined
-      this.replaceAccounts([...unique.values()])
+      this.replaceAccounts(this.mergeAccounts(accounts))
     }).catch(error => {
       if (this.controller.signal.aborted) throw error
       this.scanError = this.safe(error)
       this.scannedAt = this.now()
-      // A failed rescan must not keep serving stale credentials or pending catalog writes.
-      this.replaceAccounts([])
+      // A failed desktop rescan drops stale desktop credentials while preserving in-panel login accounts.
+      this.replaceAccounts(this.mergeAccounts([]))
     }).finally(() => {this.scanTask = undefined})
     return this.scanTask
   }
@@ -193,6 +258,8 @@ export class AutoClawRuntime {
         hasCredential: Boolean(a.hasCredential), expiresAt: a.expiresAt,
         expired: Boolean(a.expiresAt && a.expiresAt <= this.now() + 60000),
         available: usableAccount(a, this.now()) && !failure,
+        source: a.source ?? 'desktop',
+        ...(a.loginMethod ? { loginMethod: a.loginMethod } : {}),
         cooldownUntil: failure?.until, error: a.error ? this.safe(a.error) : failure?.message
       }
     }
@@ -483,6 +550,8 @@ export class AutoClawRuntime {
       loginMethod: method
     }
     const others = this.accounts.filter(account => account.accountKey !== accountKey).map(account => ({...account, active: false}))
+    this.loginAccounts.set(accountKey, entry)
+    this.saveLoginAccounts()
     this.replaceAccounts([entry, ...others])
     this.activeAccountKey = accountKey
     this.scannedAt = this.now()
@@ -493,6 +562,7 @@ export class AutoClawRuntime {
   /** Drop a signed-in session from the pool without touching the desktop app's files. */
   signOut(accountKey) {
     const key = typeof accountKey === 'string' && accountKey !== '' ? accountKey : this.activeAccountKey
+    if (key !== undefined && this.loginAccounts.delete(key)) this.saveLoginAccounts()
     this.accounts = this.accounts.filter(account => account.accountKey !== key)
     if (key !== undefined) this.forgetAccountCatalog(key)
     if (this.activeAccountKey === key) this.activeAccountKey = undefined

@@ -6,6 +6,21 @@
 
 暂无未发布改动。
 
+## [1.2.4] — 2026-12-26
+
+### 修复与优化
+
+- **修复 AutoClaw 点击“登录账号”整页空白崩溃**：`LoginPanel` 此前在 `if (!open)` 提前返回后才调用 `useSlidingIndicator` Hook，违反 React Hooks 调用顺序规则导致整页崩溃；已将 Hook 移至条件返回之前。
+- **补齐 AutoClaw 登录/退出管理路由**：在 `/api/autoclaw/*` 路由表中补全 `login/config`、`login/send-code`、`login/code`、`login/oauth-url`、`login/oauth`、`login/logout` 六个接口，使面板内手机号/微信登录与退出真正可用。
+- **完善 AutoClaw 多账号管理与持久化**：
+  - 面板内登录的账号独立保存在插件自有会话文件 `~/.dsh/autoclaw-accounts.json`（不修改 AutoClaw 桌面端自身文件），定时扫描与重启 DSH 后不再丢失。
+  - 快照输出账号来源（`桌面端` / `面板登录`），账号卡片直接提供「设为当前」一键切换按钮与面板账号「退出」按钮。
+  - 微信扫码页增加回调链接/授权码粘贴完成入口，方便在外部浏览器授权后直接完成登录。
+
+### 验证
+
+- `npm run verify`（25/25）、`npm run test:upstream:zcode`（371/371）、AutoClaw `client-contract` + `login` 测试（39/39）全部通过。
+
 ## [1.2.3] — 2026-12-26
 
 ### 修复

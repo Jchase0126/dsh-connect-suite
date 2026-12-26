@@ -139,7 +139,13 @@ window.__ModuleLoader__.load({
     "login.startWechat": "Get WeChat link",
     "login.openWechat": "Open authorisation page",
     "login.checkAgain": "Done, refresh",
+    "login.wechatCallback": "Callback URL or code",
+    "login.wechatCallbackPlaceholder": "Paste redirected URL (?code=…) or code",
+    "login.completeWechat": "Complete WeChat sign-in",
     "loginDone": "Signed in",
+    "account.use": "Use",
+    "account.sourceDesktop": "Desktop",
+    "account.sourceLogin": "Signed in",
     "link.account": "Account",
     "link.gateway": "Gateway",
     "link.models": "Models"
@@ -269,7 +275,13 @@ window.__ModuleLoader__.load({
     "login.startWechat": "获取微信登录链接",
     "login.openWechat": "打开微信授权页",
     "login.checkAgain": "我已完成，刷新",
+    "login.wechatCallback": "回调链接或授权码",
+    "login.wechatCallbackPlaceholder": "粘贴授权后跳转的链接或授权码",
+    "login.completeWechat": "完成微信登录",
     "loginDone": "登录成功",
+    "account.use": "设为当前",
+    "account.sourceDesktop": "桌面端",
+    "account.sourceLogin": "面板登录",
     "link.account": "账号",
     "link.gateway": "网关",
     "link.models": "模型"
@@ -846,10 +858,14 @@ window.__ModuleLoader__.load({
                     account.expiresAt ? t('account.expires', { time: formatTime(account.expiresAt, language) }) : AccountStatus({ account, t, language })),
                   h('div', { className: 'ac-account-badges' },
                     h('span', { className: 'ac-badge', 'data-tone': account.available ? 'active' : 'warn' }, AccountStatus({ account, t, language })),
+                    h('span', { className: 'ac-badge' }, t(account.source === 'login' ? 'account.sourceLogin' : 'account.sourceDesktop')),
                     account.active ? h('span', { className: 'ac-badge', 'data-tone': 'active' }, t('account.active')) : null,
                     account.selected ? h('span', { className: 'ac-badge' }, t('account.selected')) : null),
                   account.error ? h(ErrorLine, null, t('account.error', { account: name, error: account.error })) : null),
                 h('div', { className: 'ac-account-actions' },
+                  !account.selected && account.hasCredential && !account.expired
+                    ? h(Button, { onClick: () => { void store.selectAccount(account.accountKey) }, disabled: busy || !snapshot.canSave }, t('account.use'))
+                    : null,
                   account.source === 'login' ? h(Button, { onClick: () => { void store.signOut(account.accountKey) }, disabled: busy }, t('login.signOut')) : null))
             })),
         h(LoginPanel, { state, store, t })
@@ -872,9 +888,12 @@ window.__ModuleLoader__.load({
       const [captchaNote, setCaptchaNote] = React.useState(null)
       const [sent, setSent] = React.useState(false)
       const [url, setUrl] = React.useState(null)
+      const [callbackInput, setCallbackInput] = React.useState('')
       const mountRef = React.useRef(null)
       const busy = state.action !== null
       const titleId = React.useId()
+      // Hooks must run unconditionally before any early return (Rules of Hooks).
+      const authIndicator = useSlidingIndicator(method === 'sms' ? 0 : 1, 2)
 
       // Ask the gateway whether a captcha gate is active before the user types.
       React.useEffect(() => {
@@ -923,7 +942,21 @@ window.__ModuleLoader__.load({
         if (result && result.url) setUrl(result.url)
       }
 
-      const authIndicator = useSlidingIndicator(method === 'sms' ? 0 : 1, 2)
+      const submitWechatCallback = async () => {
+        const raw = callbackInput.trim()
+        if (!raw) return
+        let oauthCode = raw
+        let oauthState = ''
+        try {
+          const parsed = new URL(raw)
+          oauthCode = (parsed.searchParams.get('code') || '').trim() || raw
+          oauthState = (parsed.searchParams.get('state') || '').trim()
+        } catch { /* raw code pasted directly */ }
+        const navigateUri = typeof window !== 'undefined' && window.location ? window.location.origin : ''
+        const result = await store.completeLogin(oauthCode, oauthState, navigateUri)
+        if (result) { setOpen(false); setUrl(null); setCallbackInput(''); setCaptcha(null) }
+      }
+
       return h('div', { className: 'ac-section', ref: mountRef },
         h('div', { className: 'ac-section-head' },
           h('h3', { id: titleId }, t('login.title')),
@@ -957,9 +990,14 @@ window.__ModuleLoader__.load({
         ) : h('div', { className: 'ac-auth-panel' },
           h('p', { className: 'ac-muted' }, t('login.wechatHint')),
           url
-            ? h('div', { className: 'ac-input-row' },
-              h('a', { className: '', href: url, target: '_blank', rel: 'noreferrer noopener' }, t('login.openWechat')),
-              h(Button, { onClick: () => { void store.refresh() } }, t('login.checkAgain')))
+            ? h('div', { className: 'ac-stack' },
+              h('div', { className: 'ac-input-row' },
+                h('a', { className: '', href: url, target: '_blank', rel: 'noreferrer noopener' }, t('login.openWechat')),
+                h(Button, { onClick: () => { void store.refresh() } }, t('login.checkAgain'))),
+              h(Field, { id: 'ac-wechat-callback', label: t('login.wechatCallback') },
+                h('div', { className: 'ac-input-row' },
+                  h('input', { id: 'ac-wechat-callback', type: 'text', placeholder: t('login.wechatCallbackPlaceholder'), value: callbackInput, disabled: busy, onChange: event => setCallbackInput(event.target.value) }),
+                  h(Button, { primary: true, disabled: busy || !callbackInput.trim(), onClick: () => { void submitWechatCallback() } }, t('login.completeWechat')))))
             : h('div', { className: 'ac-actions' },
               h(Button, { primary: true, disabled: busy, onClick: () => { void startWechat() } }, t('login.startWechat')))
         )
