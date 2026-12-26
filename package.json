@@ -1,6 +1,6 @@
 {
   "name": "dsh-connect-suite",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "DeepSeek Harness 插件整合包：一个插件同时提供 AutoClaw 本机账号接入与 ZCode Start Plan 免费额度账号池（上游 dsh-connect-autoclaw 0.2.0 + dsh-zcode-startplan 1.0.13）。",
   "type": "module",
   "license": "GPL-3.0-or-later",
@@ -53,7 +53,7 @@
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "check": "node --check index.js && node --check client.js && node --check src/config.js && node --check src/volatile.js && node scripts/build-client.mjs --check",
+    "check": "node --check index.js && node --check client.js && node --check src/config.js && node --check src/volatile.js && node --check src/client-shell.js && node scripts/build-client.mjs --check",
     "test": "node --test --test-isolation=none tests/*.test.mjs",
     "test:upstream:zcode": "node vendor/zcode-startplan/scripts/run-tests.mjs",
     "verify": "npm run check && npm test",

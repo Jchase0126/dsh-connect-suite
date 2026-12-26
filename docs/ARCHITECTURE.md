@@ -103,11 +103,12 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
    - `const BUNDLE_KEY = 'dsh-zcode-startplan'` → `'dsh-connect-suite'`
    这样两半的配置保存/注册都归到同一个插件行。
 4. 输出一个以 `dsh-connect-suite` 为 id 的新 loader 调用。合并后的 `apply(ctx)` 依次执行两半，记录 disposers；某一半同步抛错不会阻止另一半挂载；释放时逆序清理。工厂本身无副作用，只返回实例。
-5. 加头部注释“不要手改生成物”。
+5. 在 `src/client-shell.js` 中维护统一设置页的 React 壳：它只注册一个 `settings.section`（id `connect-suite-settings`、顺序 32、复用 AutoClaw 图标与词典机制），内部用可键盘操作的 ARIA 页签切换。AutoClaw 收到 `registerSettings: false` 时不再单独占用设置分区，而是把 `ConnectionCard`、store 与本地化函数交给壳；ZCode 仅额外导出既有 `Panel`。只打开 AutoClaw 时不会挂载 ZCode；首次切到 ZCode 后两边都保持挂载，仅用 `hidden` 隐藏非活动面板。若 ZCode 未提供 `Panel`，整合层自动退回 AutoClaw 独立设置项。
+6. 加头部注释“不要手改生成物”。
 
 `--check` 模式会重新生成并与现有 `client.js` 字节比较，因此提交生成物与源一致时可作为漂移门禁。
 
-**边界：**整合层只改写上面两个身份常量，不重写两套 UI 逻辑、i18n key、样式或内部 store。如果未来上游客户端改变工厂形态或包身份变量格式，构建脚本会显式失败，需要更新 `scripts/build-client.mjs` 与 `tests/client.test.mjs`。如果上游新增了对宿主服务的顶层依赖，应把对应包加入 `package.json` 的 `dsh.client.inject` 并验证加载顺序。
+**边界：**整合层只改写两个身份常量、通过选项关闭 AutoClaw 的独立设置注册，并新增一个外层设置壳；不重写两套面板的内部 UI 逻辑、i18n key、业务样式或 store。设置壳使用独立的 `.dcs-*` 样式；AutoClaw 页签只中和外层 `.ac-page` 的宽度与留白，避免其通用后代样式影响 ZCode。如果未来上游客户端改变工厂形态或包身份变量格式，构建脚本会显式失败，需要更新 `scripts/build-client.mjs` 与 `tests/client.test.mjs`。如果上游新增了对宿主服务的顶层依赖，应把对应包加入 `package.json` 的 `dsh.client.inject` 并验证加载顺序。
 
 ## 运行时污染控制
 

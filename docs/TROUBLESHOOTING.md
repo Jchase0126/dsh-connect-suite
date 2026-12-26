@@ -14,12 +14,13 @@
    某半 apply/启动失败按设计不会拖垮另一半，但该半的界面/能力会缺失，日志里的第一条异常通常才是根因。
 6. 如果怀疑是上游行为，再带着脱敏日志去读/提对应上游的 issue；整合层的差异见 [UPSTREAM.md](../UPSTREAM.md)。
 
-## 插件页没有出现整合包/仍出现两套旧面板
+## 插件页没有出现整合包/设置里仍出现独立入口
 
 - **旧插件冲突**：在 DSH 的插件管理里停用并卸载原版两个插件，清理后重启。原版 id/条目名是 `dsh-connect-autoclaw`、`dsh-zcode-startplan`；整合包包名是 `dsh-connect-suite`，在插件页显示为 **Connect Suite · AutoClaw + ZCode**（fiber 名 `connect-suite`）。只禁用其中一个原版也可能导致图标/工具重复。
 - **安装命令没有落到期望的 profile**：用 `dsh plugin --profile <你的profile> ...` 或 DSH GUI 插件页的“添加插件”确认装到了你实际启动的 profile。如果命令行里的 `dsh` 版本与桌面端不同，优先用你当前 DSH 窗口的插件管理界面。
 - **`dsh plugin add github:...` 失败**：确认仓库已公开、GitHub CLI/DSH 所在环境能访问网络；不必为此把任何 GitHub token 写入插件配置。也可以手动 `git clone` 后用本地目录或 Release tgz 安装。
 - **安装成功但没有生效**：DSH 要求重启宿主以重新加载 bundle。本地 `link:` 安装时，源码修改不会自动热重载 Host/Client 模块；重启后再试。确认根目录的 `client.js` 是最新生成物：`npm run check` 若报 stale，运行 `npm run build:client` 并重启。
+- **仍看到独立的 AutoClaw 与 ZCode Start Plan 设置项**：确认加载的是本仓库生成的 1.2.0 或更新版根 `client.js`（`npm run check`），并重启/刷新旧客户端；整合入口显示为“连接套件 / Connect Suite”，两项作为内部页签存在，不再各自占用设置侧栏。
 - **浏览器有旧缓存/旧 bundle**：先硬刷新；若刚升级整合包，在浏览器开发者工具的 Application/存储中清除本站点存储前请先备份重要数据。清理 localStorage 可能让上游面板的本地 UI 偏好（非账号池主体）复位。
 
 ## 配置校验失败/保存不了

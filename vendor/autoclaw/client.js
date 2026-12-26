@@ -1442,12 +1442,18 @@ window.__ModuleLoader__.load({
       h('circle', { cx: 18, cy: 18, r: 2.1 }))
     }
 
-    function apply(ctx) {
+    /**
+     * @param {object} [options]
+     * @param {boolean} [options.registerSettings] Set to false when the merged
+     *   suite shell owns the single settings entry and renders ConnectionCard itself.
+     */
+    function apply(ctx, options) {
       const store = createStatusStore()
       ctx.effect(() => () => store.dispose(), 'autoclaw: requests and shared polling')
       ctx.effect(() => ctx.locale.register(NS, COPY), 'autoclaw: locale dictionaries')
       const t = ctx.locale.bind(NS)
       const inject = () => ({ store, t, locale: ctx.locale })
+      const standaloneSettings = !(options && options.registerSettings === false)
       function register(slot, options, component) {
         ctx.slots.inject(slot, () => {
           try { return ctx.slots.register({ name: slot, locale: NS, inject, ...options }, component) }
@@ -1480,11 +1486,16 @@ window.__ModuleLoader__.load({
           console.error('[dsh-connect-autoclaw] settings.section failed to register:', error)
         }
       }
-      registerSettingsSection()
+      if (standaloneSettings) registerSettingsSection()
       // Two seats, one visible at a time: the Host's modelSelection projection owns
       // visibility; creditsPosition picks the input-bar badge or the dock pill below.
       register('conversation.input.left', { id: 'autoclaw-credits', order: 30 }, ComposerCredits)
       register('conversation.composer.dock', { id: 'autoclaw-credits-below', order: 2 }, DockCredits)
+      // In merged mode the root shell renders this same ConnectionCard inside the
+      // suite settings page. Keep standalone mode's return value unchanged.
+      if (!standaloneSettings) {
+        return { settings: { store, t, locale: ctx.locale, component: ConnectionCard, icon: SettingsSectionIcon } }
+      }
     }
     return {
       name: 'dsh-connect-autoclaw-client', inject: ['slots', 'locale'], apply,

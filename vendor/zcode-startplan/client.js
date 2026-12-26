@@ -2922,6 +2922,8 @@ window.__ModuleLoader__.load({
        * `ctx.inject([...])` 延迟注入（workbuddy 同款），缺了只是徽标不出现。
        */
       inject: ['slots'],
+      // Exported for the merged suite shell; standalone slots still mount it below.
+      Panel,
       apply(ctx) {
         ctx.slots.inject(SLOT, () =>
           /** key = 包名：宿主只在 dsh-zcode-startplan 的详情页派发本条目。 */

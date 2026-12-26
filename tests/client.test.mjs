@@ -21,10 +21,18 @@ function loadBundle({ localeThrowsFor = null } = {}) {
   }
   runInNewContext(source, sandbox, { filename: 'client.js' })
   const requires = []
+  const hookStates = []
+  let hookCursor = 0
   const fakeReact = {
     createElement(type, props, ...children) { return { type, props, children } },
     Fragment: Symbol('Fragment'),
-    useState(value) { return [typeof value === 'function' ? value() : value, () => {}] },
+    useState(value) {
+      const index = hookCursor++
+      if (!Object.hasOwn(hookStates, index)) hookStates[index] = typeof value === 'function' ? value() : value
+      return [hookStates[index], next => {
+        hookStates[index] = typeof next === 'function' ? next(hookStates[index]) : next
+      }]
+    },
     useEffect() {},
     useRef(value) { return { current: value } },
     useMemo(value) { return value() },
@@ -32,13 +40,19 @@ function loadBundle({ localeThrowsFor = null } = {}) {
     useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot() },
     useReducer(reducer, initial) { return [initial, () => {}] },
     useLayoutEffect() {},
+    useId() { return `test-id-${hookCursor++}` },
   }
   const make = () => definition.factory(name => {
     requires.push(name)
     if (name === 'react') return fakeReact
     throw new Error(`unexpected browser import: ${name}`)
   })
-  return { definition, make, requires, errors, localeThrowsFor }
+  /** Render a hook-bearing component with persistent hook state across calls. */
+  function render(component, props) {
+    hookCursor = 0
+    return component(props)
+  }
+  return { definition, make, requires, errors, localeThrowsFor, render }
 }
 
 /** Minimal slots/locale/effect runtime with the same contribution model. */
@@ -179,7 +193,7 @@ test('merged client factory is side-effect free and requires only React', () => 
   assert.equal(mod.name, 'dsh-connect-suite-client')
   assert.deepEqual([...mod.inject], ['slots', 'locale'])
   assert.equal(typeof mod.apply, 'function')
-  assert.deepEqual(requires, ['react', 'react'])
+  assert.deepEqual(requires, ['react', 'react', 'react'])
   assert.equal(typeof mod.modules.autoclaw.apply, 'function')
   assert.equal(mod.modules.autoclaw.name, 'dsh-connect-autoclaw-client')
   assert.equal(typeof mod.modules.autoclaw.createStatusStore, 'function')
@@ -205,17 +219,23 @@ test('both client halves contribute to the merged page identity and dispose with
   assert.deepEqual(errors, [])
   assert.deepEqual(state.errors, [])
 
-  // AutoClaw registers its settings section + icon under the merged package id,
-  // and its two composer seats. ZCode registers its bundle config panel under the same id.
+  // The shared shell registers ONE settings section + icon under the merged
+  // package id. AutoClaw keeps its composer seats; ZCode keeps its own bundle page.
   const settings = state.slots.get('settings.section')
   assert.equal(settings.length, 1)
   assert.equal(settings[0].options.id, 'dsh-connect-suite')
   assert.equal(settings[0].options.order, 32)
-  assert.equal(settings[0].options.label(), 'autoclaw:section.label')
+  assert.equal(settings[0].options.label(), 'connect-suite-settings:label')
+  assert.equal(settings[0].options.locale, 'connect-suite-settings')
   assert.equal(typeof settings[0].component, 'function')
-  assert.equal(typeof settings[0].options.inject().surface, 'string')
-  assert.equal(settings[0].options.inject().surface, 'section')
-  assert.equal(settings[0].options.inject().store.getSnapshot().snapshot, null)
+  const settingsProps = settings[0].options.inject()
+  assert.equal(typeof settingsProps.surface, 'string')
+  assert.equal(settingsProps.surface, 'section')
+  assert.equal(settingsProps.t('title'), 'connect-suite-settings:title')
+  assert.equal(typeof settingsProps.autoclaw.component, 'function')
+  assert.equal(settingsProps.autoclaw.store.getSnapshot().snapshot, null)
+  assert.equal(settingsProps.zcode.label, 'ZCode Start Plan')
+  assert.equal(settingsProps.zcode.component, mod.modules.zcode.Panel)
 
   const icons = state.slots.get('settings.section.icon')
   assert.equal(icons.length, 1)
@@ -242,11 +262,15 @@ test('both client halves contribute to the merged page identity and dispose with
   assert.equal(state.injections.some(names => Array.isArray(names) && names.includes('modelDirectories')), true)
   assert.equal(state.injections.some(names => Array.isArray(names) && names.includes('locale')), true)
 
-  // Locale dictionaries from both halves live in their original namespaces.
+  // Locale dictionaries from both halves live in their original namespaces;
+  // the merged shell adds its own small namespace for the outer navigation.
   assert.equal(state.locales.has('autoclaw'), true)
   assert.equal(state.locales.has('zcode-start-plan-sidebar'), true)
+  assert.equal(state.locales.has('connect-suite-settings'), true)
+  assert.equal(state.locales.get('connect-suite-settings').zh.label, '连接套件')
   assert.ok(state.effects.some(label => /autoclaw: requests and shared polling/.test(label)))
   assert.ok(state.effects.some(label => /autoclaw: locale dictionaries/.test(label)))
+  assert.ok(state.effects.some(label => /connect-suite: settings locale dictionaries/.test(label)))
 
   // Merged disposer is idempotent; the host then tears down fiber-owned contributions.
   cleanup()
@@ -257,6 +281,97 @@ test('both client halves contribute to the merged page identity and dispose with
   assert.equal(state.slots.get('plugins.bundle.config').length, 0)
   assert.equal(state.locales.size, 0)
   assert.deepEqual(errors, [])
+})
+
+test('one settings entry keeps both panels alive while switching tabs lazily', () => {
+  const { make, render, errors } = loadBundle()
+  const mod = make()
+  const fake = createClientContext()
+  const cleanup = mod.apply(fake.ctx)
+  const { state } = fake
+  assert.deepEqual(errors, [])
+  assert.deepEqual(state.errors, [])
+
+  const settings = state.slots.get('settings.section')
+  assert.equal(settings.length, 1, 'both panels must share exactly one settings entry')
+  const shell = settings[0].component
+  const props = settings[0].options.inject()
+
+  const flatten = tree => {
+    const out = []
+    const visit = node => {
+      if (Array.isArray(node)) { node.forEach(visit); return }
+      if (node === null || node === undefined || typeof node !== 'object') return
+      out.push(node)
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(tree)
+    return out
+  }
+  const tabsOf = nodes => nodes.filter(node => node.type === 'button' && node.props && node.props.role === 'tab')
+  const panelsOf = nodes => nodes.filter(node => node.props && node.props.role === 'tabpanel')
+
+  const initial = flatten(render(shell, props))
+  assert.equal(initial.some(node => node.props && node.props['data-connect-suite'] === 'settings'), true)
+  const initialTabs = tabsOf(initial)
+  assert.equal(initialTabs.length, 2)
+  assert.deepEqual(initialTabs.map(tab => tab.children.join('')), ['connect-suite-settings:tab.autoclaw', 'ZCode Start Plan'])
+  assert.equal(initialTabs[0].props['aria-selected'], true)
+  assert.equal(initialTabs[1].props['aria-selected'], false)
+  assert.equal(initialTabs[0].props.id.endsWith('-autoclaw-tab'), true)
+  assert.equal(initialTabs[1].props.id.endsWith('-zcode-tab'), true)
+  // AutoClaw is the default view. ZCode is not mounted until first selected,
+  // so opening settings to manage only AutoClaw sends no ZCode account requests.
+  assert.equal(initial.some(node => node.type === props.autoclaw.component), true)
+  assert.equal(initial.some(node => node.type === props.zcode.component), false)
+  assert.equal(panelsOf(initial).length, 1)
+  assert.equal(panelsOf(initial)[0].props.hidden, false)
+  assert.equal(initialTabs[0].props['aria-controls'], panelsOf(initial)[0].props.id)
+  assert.equal(panelsOf(initial)[0].props['aria-labelledby'], initialTabs[0].props.id)
+
+  initialTabs[1].props.onClick()
+  const zcodeView = flatten(render(shell, props))
+  const zcodeTabs = tabsOf(zcodeView)
+  const zcodePanels = panelsOf(zcodeView)
+  assert.equal(zcodeTabs[1].props['aria-selected'], true)
+  assert.equal(zcodePanels.length, 2)
+  const autoPanel = zcodePanels.find(panel => panel.props.className.includes('dcs-view-autoclaw'))
+  const zPanel = zcodePanels.find(panel => panel.props.className.includes('dcs-view-zcode'))
+  assert.equal(autoPanel.props.hidden, true)
+  assert.equal(zPanel.props.hidden, false)
+  // Both stay mounted: AutoClaw keeps unsaved drafts and ZCode keeps its state.
+  assert.equal(zcodeView.some(node => node.type === props.autoclaw.component), true)
+  assert.equal(zcodeView.some(node => node.type === props.zcode.component), true)
+  assert.equal(zPanel.props.id.endsWith('-zcode-panel'), true)
+  assert.equal(zPanel.props['aria-labelledby'], zcodeTabs[1].props.id)
+
+  zcodeTabs[0].props.onClick()
+  const backToAuto = flatten(render(shell, props))
+  assert.equal(tabsOf(backToAuto)[0].props['aria-selected'], true)
+  assert.equal(panelsOf(backToAuto).find(panel => panel.props.className.includes('dcs-view-autoclaw')).props.hidden, false)
+  assert.equal(panelsOf(backToAuto).find(panel => panel.props.className.includes('dcs-view-zcode')).props.hidden, true)
+  assert.equal(backToAuto.some(node => node.type === props.zcode.component), true, 'ZCode remains lazily visited only once')
+
+  // Arrow keys switch and move the controlled selection (focus itself is
+  // delegated to the real tab DOM when available).
+  let prevented = false
+  tabsOf(backToAuto)[0].props.onKeyDown({
+    key: 'ArrowRight',
+    preventDefault() { prevented = true },
+    currentTarget: { parentElement: null },
+  })
+  const afterKey = flatten(render(shell, props))
+  assert.equal(prevented, true)
+  assert.equal(tabsOf(afterKey)[1].props['aria-selected'], true)
+
+  cleanup()
+  fake.dispose()
+  assert.equal(state.registrations.every(record => record.active === false), true)
+  assert.equal(state.slots.get('settings.section').length, 0)
+  assert.equal(state.slots.get('settings.section.icon').length, 0)
+  assert.equal(state.locales.size, 0)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(state.errors, [])
 })
 
 test('ZCode route badge registers when its optional services are available', () => {
