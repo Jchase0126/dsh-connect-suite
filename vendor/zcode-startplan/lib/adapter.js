@@ -101,7 +101,14 @@ function imageRequestPricingDefault(_provider, _model) {
  * （「不缩放、原样上报」）。
  */
 function imageRequestTargetDefault(_provider, _model, image) {
-  return { width: image.width, height: image.height, maxBytes: image.bytes }
+  // DSH 0.3.0 的 ImageRequestTarget：maxImageBytes 为硬上限，imageTargetBytes
+  // 为首选编码目标。沿用宿主默认语义（尺寸/字节均不缩小），但必须使用新字段名。
+  return {
+    width: image.width,
+    height: image.height,
+    maxImageBytes: image.bytes,
+    imageTargetBytes: image.bytes,
+  }
 }
 
 /**
@@ -269,7 +276,7 @@ export class NativeZcodeStartPlanAdapter {
    * @param {string} _provider
    * @param {string} _model
    * @param {{ width: number, height: number, bytes: number }} image
-   * @returns {{ width: number, height: number, maxBytes: number }}
+   * @returns {{ width: number, height: number, maxImageBytes: number, imageTargetBytes: number }}
    */
   imageRequestTarget(_provider, _model, image) {
     return imageRequestTargetDefault(_provider, _model, image)
@@ -510,7 +517,7 @@ export class PiAiZcodeStartPlanAdapter {
    * @param {string} _provider
    * @param {string} _model
    * @param {{ width: number, height: number, bytes: number }} image
-   * @returns {{ width: number, height: number, maxBytes: number }}
+   * @returns {{ width: number, height: number, maxImageBytes: number, imageTargetBytes: number }}
    */
   imageRequestTarget(_provider, _model, image) {
     return imageRequestTargetDefault(_provider, _model, image)

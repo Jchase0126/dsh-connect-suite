@@ -479,10 +479,12 @@ export async function resolveImages(messages, deps = {}) {
   for (const [attachmentId, ref] of refs) {
     try {
       /** 默认保留归一化尺寸（基类 imageRequestTarget 的语义）；不放大也不强制缩。 */
+      const byteBudget = typeof ref.bytes === 'number' && ref.bytes > 0 ? ref.bytes : 4_194_304
       const target = {
         width: typeof ref.width === 'number' && ref.width > 0 ? ref.width : 1568,
         height: typeof ref.height === 'number' && ref.height > 0 ? ref.height : 1568,
-        maxBytes: typeof ref.bytes === 'number' && ref.bytes > 0 ? ref.bytes : 4_194_304,
+        maxImageBytes: byteBudget,
+        imageTargetBytes: byteBudget,
       }
       const version = await attachments.readImageRequest(ref, target, deps.signal)
       if (version?.data instanceof Uint8Array && version.data.byteLength > 0) {

@@ -48,7 +48,15 @@ export function createHttpAdapter(runtime, { getAttachments, fileRequestText } =
     },
     imageRequestTarget(_provider, _model, image) {
       if (!image) return undefined
-      return { width: image.width, height: image.height, maxBytes: image.bytes }
+      // DSH 0.3.0 的 ImageRequestTarget：保留归一化尺寸与原图字节预算。
+      // maxImageBytes 是硬上限；imageTargetBytes 是首选编码目标。旧字段 maxBytes
+      // 不再被识别，缺失新字段会让附件层在发起请求前抛 INVALID_ATTACHMENT_REF。
+      return {
+        width: image.width,
+        height: image.height,
+        maxImageBytes: image.bytes,
+        imageTargetBytes: image.bytes
+      }
     },
     async listModels(provider) {
       return (await runtime.modelEntries()).filter(model => model.enabled).map(model => modelInfo(model, provider))

@@ -1,12 +1,12 @@
 /**
  * 与宿主 `LlmAdapter` 直调契约的**形状级**测试（issue #6 缺陷 1）。
  *
- * 宿主 `dsh-llm/lib/index.js`（0.2.1-rc.3 ~ 0.2.2-rc.3 逐字同形）：
+ * 宿主 `dsh-llm/lib/index.js` 在 0.3.0-rc.5 的 `ImageRequestTarget`：
  *
  * ```js
- * // LlmAdapter 基类默认实现（:1706）
+ * // LlmAdapter 基类默认实现
  * imageRequestTarget(_provider, _model, image) {
- *   return { width: image.width, height: image.height, maxBytes: image.bytes };
+ *   return { width: image.width, height: image.height, maxImageBytes: image.bytes, imageTargetBytes: image.bytes };
  * }
  *
  * // ctx.llm 的转发（:2063）——没有可选调用保护：
@@ -16,7 +16,10 @@
  * ```
  *
  * 本插件的两个适配器都**不 extends 基类**（鸭子类型，宿主不做 instanceof 检查），
- * 所以每一个被宿主直调的方法都必须自己补齐。此前补了 `providerRetryPolicy` /
+ * 所以每一个被宿主直调的方法都必须自己补齐。0.3.0 还把目标字节字段从旧的
+ * 单个 `maxBytes` 改为 `maxImageBytes` / `imageTargetBytes`；继续返回旧字段
+ * 会让附件层在真正发起模型请求前抛 `Image request maxImageBytes must be a positive integer.`
+ * （`INVALID_ATTACHMENT_REF`）。此前补了 `providerRetryPolicy` /
  * `imageRequestPricing` / `prepareCall`，漏了 `imageRequestTarget` ——
  * 唯一调用方是 `@deepseek-ai/dsh-cua`（截图链路）：模型目录声明了 image 输入
  * （`GLM-5.3-Flash` 的 `supportsImage` 是 true）⇒ 用户装了 CUA 并把模型切到
@@ -31,9 +34,9 @@ import { NativeZcodeStartPlanAdapter, PiAiZcodeStartPlanAdapter } from '../lib/a
 
 const noModels = async () => []
 
-/** 宿主基类默认实现的忠实复刻（对照用）。 */
+/** DSH 0.3.0 宿主基类默认实现的忠实复刻（对照用）。 */
 function hostDefault(image) {
-  return { width: image.width, height: image.height, maxBytes: image.bytes }
+  return { width: image.width, height: image.height, maxImageBytes: image.bytes, imageTargetBytes: image.bytes }
 }
 
 const IMAGE = { width: 1024, height: 768, bytes: 456_789, mimeType: 'image/png' }
@@ -79,7 +82,7 @@ test('宿主直调契约方法在两个适配器上全部齐备（回归守卫�
 test('imageRequestTarget 不受重试/钉定影响：同一输入恒同形', () => {
   const native = new NativeZcodeStartPlanAdapter({ client: {}, models: noModels })
   const piAi = new PiAiZcodeStartPlanAdapter({ models: noModels })
-  const expected = { width: 1, height: 2, maxBytes: 3 }
+  const expected = { width: 1, height: 2, maxImageBytes: 3, imageTargetBytes: 3 }
   for (const adapter of [native, piAi]) {
     assert.deepEqual(adapter.imageRequestTarget('p', 'm', { width: 1, height: 2, bytes: 3 }), expected)
     /** 钉定路由（provider 带 -acct- 后缀）同样走同一实现。 */

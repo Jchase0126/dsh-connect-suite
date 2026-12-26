@@ -275,6 +275,10 @@ test('resolveImages: 经附件服务 readImageRequest 解析引用字节', async
   const attachments = {
     async readImageRequest(ref, target, signal) {
       calls.push({ ref, target, signal })
+      // 模拟 DSH 0.3.0 attachment-local 的严格校验：缺少新版字段直接拒绝。
+      assert.deepEqual(target, { width: 64, height: 32, maxImageBytes: 100, imageTargetBytes: 100 })
+      assert.ok(Number.isSafeInteger(target.maxImageBytes) && target.maxImageBytes > 0)
+      assert.ok(Number.isSafeInteger(target.imageTargetBytes) && target.imageTargetBytes > 0)
       return { attachment: ref, data: FAKE_BYTES, mediaType: 'image/png', width: 64, height: 32, bytes: 8 }
     },
   }
@@ -291,6 +295,8 @@ test('resolveImages: 经附件服务 readImageRequest 解析引用字节', async
   assert.equal(calls[0].ref.attachmentId, PNG_REF.attachmentId)
   assert.equal(calls[0].target.width, 64)
   assert.equal(calls[0].target.height, 32)
+  assert.equal(calls[0].target.maxImageBytes, 100)
+  assert.equal(calls[0].target.imageTargetBytes, 100)
   assert.equal(resolved.get(PNG_REF.attachmentId).data, FAKE_BYTES)
 })
 

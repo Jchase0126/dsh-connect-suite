@@ -407,11 +407,11 @@ test('attachments: image refs use readImageRequest receiver, route target, signa
 		calls++
 		assert.equal(this, attachments)
 		assert.equal(ref, imageRef)
-		assert.deepEqual(target, { width: 2, height: 2, maxBytes: 2 })
+		assert.deepEqual(target, { width: 2, height: 2, maxImageBytes: 2, imageTargetBytes: 2 })
 		assert.equal(signal, caller.signal)
 		return variant()
 	} }
-	const result = await prepareChatMessages(request, { attachments, signal: caller.signal, imageRequestTarget: () => ({ width: 2, height: 2, maxBytes: 2 }) })
+	const result = await prepareChatMessages(request, { attachments, signal: caller.signal, imageRequestTarget: () => ({ width: 2, height: 2, maxImageBytes: 2, imageTargetBytes: 2 }) })
 	assert.equal(calls, 1)
 	assert.equal(JSON.stringify(request), before)
 	assert.equal(result[0].content[0].type, 'text')
@@ -424,7 +424,7 @@ test('attachments: default image target preserves the normalized dimensions and 
 	await prepareChatMessages({ messages: [{ role: 'user', content: [{ type: 'image', attachment: imageRef }] }] }, {
 		attachments: { async readImageRequest(ref, target) { seen = target; return variant() } }
 	})
-	assert.deepEqual(seen, { width: 4, height: 5, maxBytes: 3 })
+	assert.deepEqual(seen, { width: 4, height: 5, maxImageBytes: 3, imageTargetBytes: 3 })
 })
 
 test('attachments: fileRequestText preserves user/native tool/legacy tool files', async () => {

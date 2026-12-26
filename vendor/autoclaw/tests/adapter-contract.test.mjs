@@ -62,14 +62,19 @@ test('imageRequestPricing 同步返回 undefined（不声明图片定价）', ()
 	assert.notEqual(typeof result?.then, 'function')
 })
 
-test('imageRequestTarget 原样返回尺寸与字节数', () => {
+test('imageRequestTarget 返回 DSH 0.3.0 的尺寸与双字节预算', () => {
 	const adapter = captureAdapter()
 	const image = { width: 1024, height: 768, bytes: 12345 }
-	assert.deepEqual(adapter.imageRequestTarget('autoclaw', 'zai_auto', image), {
+	const target = adapter.imageRequestTarget('autoclaw', 'zai_auto', image)
+	assert.deepEqual(target, {
 		width: 1024,
 		height: 768,
-		maxBytes: 12345
+		maxImageBytes: 12345,
+		imageTargetBytes: 12345
 	})
+	assert.equal('maxBytes' in target, false, '旧字段不能混入新版 ImageRequestTarget')
+	assert.ok(Number.isSafeInteger(target.maxImageBytes) && target.maxImageBytes > 0)
+	assert.ok(Number.isSafeInteger(target.imageTargetBytes) && target.imageTargetBytes > 0)
 })
 
 test('imageRequestTarget 对空 image 不抛', () => {

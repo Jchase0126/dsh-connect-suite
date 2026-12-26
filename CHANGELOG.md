@@ -2,6 +2,18 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.3.1] — 2026-12-26
+
+### 修复
+
+- **兼容 DSH 0.3.0 图片请求契约（`INVALID_ATTACHMENT_REF`）**：DSH 0.3.0 将适配器的图片目标从 `{ width, height, maxBytes }` 升级为 `{ width, height, maxImageBytes, imageTargetBytes }`，旧字段会让真实带图请求在发送前直接报 `Image request maxImageBytes must be a positive integer.`。AutoClaw 的提供者默认实现与消息准备回退路径，以及 ZCode 的原生/PiAi 适配器与 Anthropic 图片解析路径均已改用新字段，保持不缩放原图，并将硬上限与首选编码预算都设为原图字节数；无图请求与纯文本路径不变。
+
+### 验证
+
+- 新增/更新 AutoClaw 与 ZCode 的图片适配器、消息协议和附件解析回归测试；定向用例 **101/101 通过**。
+- `npm run verify`：整合包回归 **33/33 通过**；`npm run test:upstream:zcode`：ZCode 离线回归 **371/371 通过**。
+- 已对照 DSH 0.3.0-rc.5 的 `LlmAdapter.imageRequestTarget` 与附件层 `validateTarget` 字段校验确认修复；本机修复版本仍需重载/重启 DSH 后在真实带图会话中验收，在线推理结论不在此处预支。
+
 ## [1.3.0] — 2026-12-26
 
 ### 新功能

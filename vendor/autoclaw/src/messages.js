@@ -198,7 +198,7 @@ export async function prepareChatMessages(request, {
 				const ref = block.attachment
 				if (ref === null || typeof ref !== 'object') throw preparationError('AutoClaw: 图片附件引用无效')
 				const target = typeof imageRequestTarget === 'function'
-					? imageRequestTarget(ref) : { width: ref.width, height: ref.height, maxBytes: ref.bytes }
+					? imageRequestTarget(ref) : { width: ref.width, height: ref.height, maxImageBytes: ref.bytes, imageTargetBytes: ref.bytes }
 				const image = await attachments.readImageRequest(ref, target, signal)
 				signal?.throwIfAborted()
 				if (!(image?.data instanceof Uint8Array) || image.data.byteLength === 0 || typeof image.mediaType !== 'string' || !image.mediaType.startsWith('image/')) {
