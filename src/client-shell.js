@@ -10,17 +10,17 @@ const __suite = (() => {
   const SETTINGS_NS = 'connect-suite-settings'
   const COPY = {
     en: {
-      label: 'Connect Suite',
-      title: 'Connect Suite',
+      label: 'Zcodivity',
+      title: 'Zcodivity',
       description: 'Manage AutoClaw accounts and credits, plus ZCode Start Plan accounts and quotas, in one place.',
-      tabsLabel: 'Connect Suite views',
+      tabsLabel: 'Zcodivity views',
       'tab.autoclaw': 'AutoClaw',
     },
     zh: {
-      label: '连接套件',
-      title: '连接套件',
+      label: 'Zcodivity',
+      title: 'Zcodivity',
       description: '统一管理 AutoClaw 账号与积分，以及 ZCode Start Plan 账号池与额度。',
-      tabsLabel: '连接套件视图',
+      tabsLabel: 'Zcodivity 视图',
       'tab.autoclaw': 'AutoClaw',
     },
   }

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Connect Suite · AutoClaw + ZCode",
+    "title": "Zcodivity",
     "description": "One plugin bundling AutoClaw and ZCode Start Plan: both model providers, account pools, settings and account panels are kept intact. AutoClaw uses the locally signed-in desktop accounts and credits; ZCode keeps its free-plan multi-account pool, on-demand captcha and quota failover."
   }
 }

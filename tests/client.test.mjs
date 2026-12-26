@@ -251,7 +251,7 @@ test('both client halves contribute to the merged page identity and dispose with
   assert.deepEqual(state.slots.get('conversation.input.left').map(record => record.options.id), ['autoclaw-credits'])
   assert.deepEqual(state.slots.get('conversation.composer.dock').map(record => record.options.id), ['autoclaw-credits-below'])
   // The merged client owns the only entry: ZCode's old sidebar page/panel
-  // registrations must not reappear next to the Connect Suite settings section.
+  // registrations must not reappear next to the Zcodivity settings section.
   assert.equal((state.slots.get('main') ?? []).length, 0)
   assert.equal((state.slots.get('sidebar.panellist') ?? []).length, 0)
 
@@ -264,7 +264,12 @@ test('both client halves contribute to the merged page identity and dispose with
   assert.equal(state.locales.has('autoclaw'), true)
   assert.equal(state.locales.has('zcode-start-plan-sidebar'), false)
   assert.equal(state.locales.has('connect-suite-settings'), true)
-  assert.equal(state.locales.get('connect-suite-settings').zh.label, '连接套件')
+  assert.equal(state.locales.get('connect-suite-settings').en.label, 'Zcodivity')
+  assert.equal(state.locales.get('connect-suite-settings').en.title, 'Zcodivity')
+  assert.equal(state.locales.get('connect-suite-settings').en.tabsLabel, 'Zcodivity views')
+  assert.equal(state.locales.get('connect-suite-settings').zh.label, 'Zcodivity')
+  assert.equal(state.locales.get('connect-suite-settings').zh.title, 'Zcodivity')
+  assert.equal(state.locales.get('connect-suite-settings').zh.tabsLabel, 'Zcodivity 视图')
   assert.ok(state.effects.some(label => /autoclaw: requests and shared polling/.test(label)))
   assert.ok(state.effects.some(label => /autoclaw: locale dictionaries/.test(label)))
   assert.ok(state.effects.some(label => /connect-suite: settings locale dictionaries/.test(label)))

@@ -25,7 +25,7 @@
 - `npm run test:upstream:zcode`：ZCode 上游离线回归 **370/370 通过**（含实时额度、主动重置与 Start Plan 预览用例）。
 - 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
 - 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
-- `npm pack` 已生成 `dsh-connect-suite-1.2.1.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
+- `npm pack` 已生成 `dsh-connect-suite-1.2.2.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
 
 **未在本机完成的验证：**没有在正在运行的桌面 DSH 窗口里完成交互式 UI 点击、真实 AutoClaw/ZCode 登录、真实推理请求或付费测速；当前提取出来的 DSH 副本缺少 Windows 原生绑定，无法完成真实交互式启动。因此请把首次真实安装视为需要你确认的集成验收步骤。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
@@ -37,7 +37,7 @@
 
 **不要在同一 profile 同时启用原版 `dsh-connect-autoclaw`、原版 `dsh-zcode-startplan` 和本整合包。**三个包会注册相同的供应商标识、工具或路由，导致冲突或重复界面。先禁用或卸载两个原版，再安装 `dsh-connect-suite`；升级前备份你的 DSH profile 配置。
 
-旧插件**配置不会自动迁移**。安装后在“连接套件 / Connect Suite”设置入口的两个页签中重新保存，或按下文“配置”手动写入 `autoclaw` / `zcode` 两个嵌套子树。
+旧插件**配置不会自动迁移**。安装后在“Zcodivity”设置入口的两个页签中重新保存，或按下文“配置”手动写入 `autoclaw` / `zcode` 两个嵌套子树。
 
 ### 2. 选择一种安装方式
 
@@ -51,10 +51,10 @@ dsh plugin --profile <你的profile> add github:Jchase0126/dsh-connect-suite
 
 **B. 从 Release 的 `.tgz` 安装（适合桌面 GUI）**
 
-从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.2.1.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
+从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.2.2.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
 
 ```bash
-dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.2.1.tgz
+dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.2.2.tgz
 ```
 
 **C. 从源码目录安装（推荐给后续迭代）**
@@ -70,8 +70,8 @@ dsh plugin --profile <你的profile> add .
 ### 3. 重启并验收
 
 1. 安装/更新后按 DSH 提示重启宿主，确保旧模块已从进程卸载。
-2. 打开插件页确认只出现 **Connect Suite · AutoClaw + ZCode**（fiber 名 `connect-suite`），没有同时加载两个原版。
-3. 打开“设置”，应只看到 **连接套件 / Connect Suite** 一个入口（英文界面为 Connect Suite）；点开后用顶部 **AutoClaw / ZCode Start Plan** 两个页签切换，默认只挂载 AutoClaw，首次点到 ZCode 页签时才加载账号池。
+2. 打开插件页确认只出现 **Zcodivity**（fiber 名 `connect-suite`），没有同时加载两个原版。
+3. 打开“设置”，应只看到 **Zcodivity** 一个入口；点开后用顶部 **AutoClaw / ZCode Start Plan** 两个页签切换，默认只挂载 AutoClaw，首次点到 ZCode 页签时才加载账号池。
 4. 分别做一次只读状态刷新。需要发送真实消息时再自行确认费用，尤其是 AutoClaw 的“测速”。
 
 ## 使用要点
@@ -79,14 +79,14 @@ dsh plugin --profile <你的profile> add .
 ### AutoClaw
 
 1. 先在 Windows 的 AutoClaw 桌面端登录一次。
-2. 在 DSH 的“设置 → 连接套件 → AutoClaw”页签打开连接卡，点击“刷新”扫描本机账号。
+2. 在 DSH 的“设置 → Zcodivity → AutoClaw”页签打开连接卡，点击“刷新”扫描本机账号。
 3. 选择优先账号或保持自动；启用自动换号时，只在尚未输出且鉴权失败或模型限流时尝试其它可用账号，不会在已有输出后重放。
 4. 插件不会代做 AutoClaw 登录、续期或写回客户端凭据；账号过期后回到 AutoClaw 登录，再点“添加账号”重扫。
 5. 模型行右侧的“测速”在确认后发送真实模型消息并消耗上游积分；普通刷新、积分读取和保存设置不发送测试对话。
 
 ### ZCode Start Plan
 
-1. 打开“设置 → 连接套件 → ZCode Start Plan”页签，或左侧栏 ZCode 入口，按面板指引选择渠道（`cn` 智谱 / `intl` Z.AI）登录并添加账号。
+1. 打开“设置 → Zcodivity → ZCode Start Plan”页签，按面板指引选择渠道（`cn` 智谱 / `intl` Z.AI）登录并添加账号。
 2. 每个账号卡片的“实时额度”区按需读取官方额度：显示 **5 小时额度、每周额度**的剩余比例、剩余/总量、重置日期和倒计时；下方“主动重置”是**只读**查询，展示可用重置次数、每次过期时间及上次使用时间，不会消耗重置机会。缺少 BigModel 凭据时仅这一小块给出提示；额度与重置任一侧查询失败都不影响余额和领取。
 3. 展开“赠送额度”区会自动探测可领取活动；如服务端下发 `startPlanPreview`，同一行会显示 **Start Plan 体验套餐**的名称、只读 `planId`、周期与权益明细。体验套餐是服务端配置预览，不是可领取活动，也不能凭其中的 `planId` 直接领取；实际领取仍以探测到的活动为准。领取成功后额度会进入账号余额桶/待生效额度，并继续参与统一选号和模型调用。
 4. 默认按“快过期先用”自动选号，也可以固定账号；每个账号有独立模型栏位，另有统一选号栏位。模型目录会合并目录、权益与迁移提示，并按自身版本闸门处理。

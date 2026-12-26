@@ -296,8 +296,8 @@ function makeRootSchema() {
     value: {
       default: cloneData({ autoclaw: AUTOCLAW_DEFAULTS, zcode: ZCODE_DEFAULTS }),
       description: text(
-        'Connect Suite: AutoClaw desktop account provider + ZCode Start Plan account pool in one plugin.',
-        '连接套件：把 AutoClaw 桌面账号供应商与 ZCode Start Plan 免费额度账号池合并为一个插件。',
+        'Zcodivity: AutoClaw desktop account provider + ZCode Start Plan account pool in one plugin.',
+        'Zcodivity：把 AutoClaw 桌面账号供应商与 ZCode Start Plan 免费额度账号池合并为一个插件。',
       ),
     },
     enumerable: true,
