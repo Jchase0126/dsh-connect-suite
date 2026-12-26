@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { dirname } from 'node:path'
 import { discoverAccounts, usableAccount } from './accounts.js'
 import { readAccountModelCatalog, decodeJwtExpMs } from './credential.js'
@@ -9,6 +10,10 @@ import { normalizeFailure } from './failure.js'
 import { normalizeSettings, validateSettings, maskPhone, redact } from './settings.js'
 import * as login from './login.js'
 import { checkinBizDate, fetchCheckinCard, claimCheckin } from './checkin.js'
+
+function tokenFingerprint(token) {
+  return createHash('sha256').update(String(token)).digest('hex')
+}
 
 /** Plugin-owned state: no writes to AutoClaw, no tokens in public snapshots or saved settings. */
 export class AutoClawRuntime {
@@ -33,6 +38,8 @@ export class AutoClawRuntime {
     this.sessionPreferredAccountKey = undefined
     this.sessionMirroredSetting = undefined
     this.persistenceError = undefined
+    // Refreshed desktop tokens are kept here, never written into AutoClaw's files.
+    this.desktopSessions = new Map()
     this.loadLoginAccounts()
     this.loginRefreshTasks = new Map()
     // A rejected refresh token will stay rejected. Do not hit the gateway on
@@ -85,6 +92,18 @@ export class AutoClawRuntime {
           loginMethod: typeof item.loginMethod === 'string' ? item.loginMethod : undefined,
         })
       }
+      for (const item of Array.isArray(raw?.desktopSessions) ? raw.desktopSessions : []) {
+        if (!item || typeof item.accountKey !== 'string' || !item.accountKey
+          || typeof item.sourceFingerprint !== 'string' || typeof item.token !== 'string' || !item.token) continue
+        this.desktopSessions.set(item.accountKey, {
+          accountKey: item.accountKey,
+          sourceFingerprint: item.sourceFingerprint,
+          token: item.token,
+          refreshToken: typeof item.refreshToken === 'string' ? item.refreshToken : undefined,
+          deviceId: typeof item.deviceId === 'string' ? item.deviceId : undefined,
+          expiresAt: typeof item.expiresAt === 'number' ? item.expiresAt : decodeJwtExpMs(item.token),
+        })
+      }
       // If DSH settings changed while the plugin was not running, treat that
       // explicit edit as newer than the session copy. Otherwise the session
       // copy can be newer than settings whose save failed or was unavailable.
@@ -108,6 +127,7 @@ export class AutoClawRuntime {
         ...(typeof this.sessionPreferredAccountKey === 'string' ? {selectedAccountKey: this.sessionPreferredAccountKey} : {}),
         settingsSelectedAccountKey: this.settings.selectedAccountKey,
         accounts: [...this.loginAccounts.values()],
+        desktopSessions: [...this.desktopSessions.values()],
       }, null, 2)
       writeFileSync(tmp, payload, { encoding: 'utf8', mode: 0o600 })
       renameSync(tmp, this.sessionStorePath)
@@ -144,7 +164,28 @@ export class AutoClawRuntime {
     const unique = new Map()
     for (const a of discovered) {
       if (a && typeof a.accountKey === 'string') {
-        unique.set(a.accountKey, { ...a, source: a.source ?? 'desktop' })
+        const candidate = { ...a, source: a.source ?? 'desktop' }
+        if (candidate.source === 'desktop') {
+          const saved = this.desktopSessions.get(candidate.accountKey)
+          if (saved) {
+            // Apply our refresh only while it still descends from the official
+            // desktop credential. If AutoClaw itself wrote a newer token, adopt
+            // that instead of overwriting it with our older copy.
+            if (saved.token === candidate.token || saved.sourceFingerprint === tokenFingerprint(candidate.token)) {
+              candidate.token = saved.token
+              candidate.businessToken = saved.token
+              candidate.inferenceToken = saved.token
+              candidate.expiresAt = saved.expiresAt
+              if (typeof saved.refreshToken === 'string' && saved.refreshToken !== '') candidate.refreshToken = saved.refreshToken
+              if (typeof saved.deviceId === 'string' && saved.deviceId !== '') candidate.deviceId = saved.deviceId
+              candidate.hasCredential = true
+            } else {
+              this.desktopSessions.delete(candidate.accountKey)
+              this.saveLoginAccounts()
+            }
+          }
+        }
+        unique.set(a.accountKey, candidate)
       }
     }
     for (const [key, entry] of this.loginAccounts.entries()) {
@@ -273,10 +314,12 @@ export class AutoClawRuntime {
     if (this.controller.signal.aborted) return
     const now = this.now()
     const windowMs = 5 * 60_000
-    const due = [...this.loginAccounts.values()].filter(entry =>
+    const dueEntries = [...this.loginAccounts.values(), ...this.accounts.filter(account => account.source === 'desktop')]
+    const dueKeys = [...new Set(dueEntries.filter(entry =>
       typeof entry.refreshToken === 'string' && entry.refreshToken !== ''
       && typeof entry.expiresAt === 'number' && entry.expiresAt <= now + windowMs
-      && (force || !this.loginRefreshBlocked.has(entry.accountKey)))
+      && (force || !this.loginRefreshBlocked.has(entry.accountKey))).map(entry => entry.accountKey))]
+    const due = dueKeys.map(key => ({accountKey:key}))
     if (due.length === 0) return
     await Promise.all(due.map(entry => this.refreshLoginAccount(entry.accountKey)))
     if (this.controller.signal.aborted) return
@@ -286,9 +329,15 @@ export class AutoClawRuntime {
 
   refreshLoginAccount(accountKey) {
     if (this.loginRefreshTasks.has(accountKey)) return this.loginRefreshTasks.get(accountKey)
-    const entry = this.loginAccounts.get(accountKey)
+    const loginEntry = this.loginAccounts.get(accountKey)
+    const desktopEntry = loginEntry ? undefined : this.accounts.find(account => account.accountKey === accountKey && account.source === 'desktop')
+    const entry = loginEntry ?? desktopEntry
     if (!entry || typeof entry.refreshToken !== 'string' || entry.refreshToken === '') return Promise.resolve(false)
     const task = Promise.resolve().then(async () => {
+      // Remember which official token seeded this refresh before mutating entry.
+      const previous = this.desktopSessions.get(accountKey)
+      const sourceFingerprint = loginEntry ? undefined
+        : previous && previous.token === entry.token ? previous.sourceFingerprint : tokenFingerprint(entry.token)
       const refreshed = await this.refreshLogin({
         refreshToken: entry.refreshToken,
         deviceId: entry.deviceId,
@@ -304,6 +353,16 @@ export class AutoClawRuntime {
       if (typeof refreshed.deviceId === 'string' && refreshed.deviceId !== '') entry.deviceId = refreshed.deviceId
       entry.expiresAt = refreshed.expiresAt ?? decodeJwtExpMs(token)
       entry.error = undefined
+      if (!loginEntry) {
+        this.desktopSessions.set(accountKey, {
+          accountKey,
+          sourceFingerprint,
+          token,
+          refreshToken: entry.refreshToken,
+          deviceId: entry.deviceId,
+          expiresAt: entry.expiresAt,
+        })
+      }
       this.loginRefreshBlocked.delete(accountKey)
       this.saveLoginAccounts()
       return true

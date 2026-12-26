@@ -166,6 +166,7 @@ function buildPanel() {
   const resetStatusBlock = extractFunction('ResetStatusBlock')
   const usageStatusBlock = extractFunction('UsageStatusBlock')
   const startPlanPreview = extractFunction('StartPlanPreview')
+  const startPlanActual = extractFunction('StartPlanActual')
   const card = extractFunction('AccountCard')
   const claimSection = extractFunction('ClaimSection')
   const totalQuota = extractFunction('TotalQuota')
@@ -189,13 +190,14 @@ function buildPanel() {
     ${resetStatusBlock}
     ${usageStatusBlock}
     ${startPlanPreview}
+    ${startPlanActual}
     ${card}
     ${claimSection}
     ${totalQuota}
     ${distKeys}
     return {
       AccountCard, QuotaMeter, ClaimSection, TotalQuota, DistributionKeysSection,
-      UsageLimitRow, ResetStatusBlock, UsageStatusBlock, StartPlanPreview,
+      UsageLimitRow, ResetStatusBlock, UsageStatusBlock, StartPlanPreview, StartPlanActual,
       formatEffective, formatPendingUnits, formatRemaining, formatTokens,
       quotaLimitMeta, formatQuotaAmount, usageRemainingPercent, formatQuotaClock, startPlanPeriodLabel,
     }
@@ -1276,7 +1278,8 @@ test('UsageLimitRow: 已用 95% 时剩余 5% 标红（不能把已用比例当�
   assert.match(text, /每周额度/)
   assert.match(text, /剩余 5%/)
   assert.match(text, /已用 95%/)
-  assert.match(text, /重置时间未知/)
+  assert.match(text, /官方未返回此窗口的重置时间/)
+  assert.doesNotMatch(text, /重置时间未知/)
   const bar = findAll(tree, (node) => node.props?.className === 'zsp-usage-bar')[0]
   assert.equal(bar.props['data-low'], true)
   assert.equal(bar.children[0].props.style.width, '5%')
@@ -1292,7 +1295,7 @@ test('UsageLimitRow: 字段缺失时显示未知，不把 null 算成 0 剩余�
   const text = textOf(tree)
   assert.match(text, /剩余比例未知/)
   assert.match(text, /上游未返回总量数字/)
-  assert.match(text, /重置时间未知/)
+  assert.match(text, /官方未返回此窗口的重置时间/)
   assert.doesNotMatch(text, /NaN|undefined|1970/)
   assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-usage-bar').length, 0)
 })
@@ -1421,6 +1424,27 @@ test('StartPlanPreview: 官方未返回/形状不完整时不渲染空壳；无�
   const noEntitlements = panel.render(panel.StartPlanPreview({ preview: { planId: 'plan-empty', name: '', entitlements: [] } }))
   assert.match(textOf(noEntitlements), /服务端未列出权益明细/)
   assert.doesNotMatch(textOf(noEntitlements), /undefined|NaN/)
+})
+
+test('StartPlanActual: 展示已领取套餐的已用/总量、剩余与到期时间，空态不把资格预览说成到账', () => {
+  const panel = buildPanel()
+  const now = Date.now()
+  const tree = panel.render(panel.StartPlanActual({
+    startPlan: {
+      active: true,
+      plans: [{ planId: 'zcode-v3-start-plan', userPlanId: 'up-1', name: 'Start Plan', status: 'active', endsAt: now + 86_400_000 }],
+      balances: [{ bucketId: 'b-1', showName: 'GLM-5.3', unitType: 'tokens', totalUnits: 300_000_000, usedUnits: 30_000_000, remainingUnits: 270_000_000, availableUnits: 270_000_000, expiresAt: now + 86_400_000 }],
+    },
+  }))
+  const text = textOf(tree)
+  assert.match(text, /Start Plan 实际用量/)
+  assert.match(text, /已生效/)
+  assert.match(text, /到期/)
+  assert.match(text, /GLM-5\.3：已用 3000万 \/ 3亿（10%） · 剩余 2\.70亿/)
+  assert.doesNotMatch(text, /undefined|NaN/)
+  const empty = panel.render(panel.StartPlanActual({ startPlan: { plans: [], balances: [] } }))
+  assert.match(textOf(empty), /尚未检测到已领取并生效的 Start Plan/)
+  assert.match(textOf(empty), /资格预览，不代表已到账/)
 })
 
 test('AccountCard: 新实时额度区块接在余额区，旧余额条数量不变', () => {

@@ -135,6 +135,30 @@ export async function discoverDraftModels(request, signal, { fetcher } = {}) {
   }
 }
 
+/**
+ * Start desktop-account discovery immediately after the plugin is mounted,
+ * then keep it warm. The returned disposer cancels both timers; in-flight
+ * scans are ignored after disposal and never surface as unhandled rejections.
+ */
+export function startAccountDiscovery(runtime, { logger = console, startupDelayMs = 300, intervalMs = 60_000 } = {}) {
+  let stopped = false
+  const discover = force => {
+    if (stopped) return
+    void runtime.scan(force).catch(error => {
+      if (!runtime.controller.signal.aborted) logger.warn?.('[connect-autoclaw] startup account discovery failed', runtime.safe(error))
+    })
+  }
+  const startup = setTimeout(() => discover(true), startupDelayMs)
+  startup.unref?.()
+  const periodic = setInterval(() => discover(false), intervalMs)
+  periodic.unref?.()
+  return () => {
+    stopped = true
+    clearTimeout(startup)
+    clearInterval(periodic)
+  }
+}
+
 export function apply(ctx, config = {}) {
   const logger = ctx.logger ?? console
   let attachments
@@ -176,6 +200,11 @@ export function apply(ctx, config = {}) {
     }
     runtime.dispose()
   }, 'autoclaw: provider and state')
+
+  // Discover the desktop login and refresh an expiring credential before the
+  // first model request arrives. Without this the pool stays empty after a
+  // DSH restart until the user clicks refresh in the panel.
+  ctx.effect(() => startAccountDiscovery(runtime, {logger}), 'autoclaw: startup account discovery')
 
   // Background daily auto check-in: short startup delay + 30 min sweep across midnight.
   ctx.effect(() => {

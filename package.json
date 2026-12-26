@@ -1,6 +1,6 @@
 {
   "name": "dsh-connect-suite",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "DeepSeek Harness 插件整合包：一个插件同时提供 AutoClaw 本机账号接入与 ZCode Start Plan 免费额度账号池（上游 dsh-connect-autoclaw 0.2.0 + dsh-zcode-startplan 1.0.13）。",
   "type": "module",
   "license": "GPL-3.0-or-later",
@@ -82,7 +82,7 @@
   "dsh": {
     "id": "dsh-connect-suite",
     "name": "Zcodivity",
-    "version": "1.3.1",
+    "version": "1.3.2",
     "permissions": "模型供应商接入, 账号池管理, 本机凭据与积分读取",
     "bundle": {
       "patch": "./cordis.patch.yml"

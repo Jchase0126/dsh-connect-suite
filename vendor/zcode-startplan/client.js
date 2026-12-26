@@ -476,7 +476,7 @@ window.__ModuleLoader__.load({
           { className: 'zsp-muted zsp-usage-detail' },
           `${amounts}${resetAt !== null && resetAt > 0
             ? ` · 重置时间 ${formatQuotaClock(resetAt)}（${formatRemaining(resetAt)}）`
-            : ' · 重置时间未知'}`,
+            : ' · 官方未返回此窗口的重置时间'}`,
         ),
       )
     }
@@ -621,6 +621,48 @@ window.__ModuleLoader__.load({
             }),
         h('span', { className: 'zsp-muted zsp-usage-detail' },
           '这是服务端下发的体验套餐信息；可领取的赠送活动以上方探测结果为准，领取成功后会进入账号余额并在可用时自动参与选号。'),
+      )
+    }
+
+    /**
+     * 已领取的 Start Plan 实际状态（来自 billing/balance 的 plans/balances）。
+     * 与资格预览不同：这里只展示服务端真实下发的套餐、已用/总量和到期时间。
+     */
+    function StartPlanActual(props) {
+      const { startPlan } = props
+      if (startPlan === null || typeof startPlan !== 'object') return null
+      const plans = Array.isArray(startPlan.plans) ? startPlan.plans : []
+      const balances = Array.isArray(startPlan.balances) ? startPlan.balances : []
+      if (plans.length === 0 && balances.length === 0) {
+        return h('div', { className: 'zsp-startplan', 'data-start-plan-actual': 'empty' },
+          h('span', { className: 'zsp-usage-title' }, 'Start Plan 实际额度'),
+          h('span', { className: 'zsp-muted zsp-usage-detail' }, '尚未检测到已领取并生效的 Start Plan；上方体验套餐只是资格预览，不代表已到账。'))
+      }
+      const now = Date.now()
+      return h(
+        'div',
+        { className: 'zsp-startplan', 'data-start-plan-actual': 'true' },
+        h('div', { className: 'zsp-usage-line' },
+          h('span', { className: 'zsp-usage-title' }, 'Start Plan 实际用量'),
+          h('span', { className: 'zsp-muted', style: { fontSize: '11px' } }, '来自官方余额接口')),
+        plans.map((plan, index) => {
+          const expired = Number.isFinite(plan.endsAt) && plan.endsAt <= now
+          const status = expired ? '已过期' : /^active$/i.test(String(plan.status ?? '')) ? '已生效' : (plan.status ?? '状态未知')
+          return h('span', { key: `${plan.userPlanId ?? plan.planId ?? 'plan'}-${index}`, className: 'zsp-startplan-entitlement' },
+            `${plan.name ?? 'Start Plan'} · ${status}${plan.endsAt ? ` · ${formatEffective(plan.endsAt)} 到期（${formatRemaining(plan.endsAt, now)}）` : ' · 未返回到期时间'}`)
+        }),
+        balances.map((bucket, index) => {
+          const total = Number(bucket.totalUnits) || 0
+          const used = Number(bucket.usedUnits) || 0
+          const remaining = Number.isFinite(Number(bucket.availableUnits)) ? Number(bucket.availableUnits) : Number(bucket.remainingUnits) || 0
+          const usedPercent = total > 0 ? Math.max(0, Math.min(100, Math.round((used / total) * 100))) : null
+          const endsAt = bucket.periodEnd ?? bucket.expiresAt
+          return h('div', { key: `${bucket.bucketId ?? bucket.showName ?? 'bucket'}-${index}`, className: 'zsp-usage-limit' },
+            h('span', { className: 'zsp-startplan-entitlement' },
+              `${bucket.showName ?? '套餐额度'}：已用 ${formatTokens(used)} / ${formatTokens(total)}${usedPercent === null ? '' : `（${usedPercent}%）`} · 剩余 ${formatTokens(remaining)}`),
+            h('span', { className: 'zsp-muted zsp-usage-detail' },
+              `${bucket.unitType ?? bucket.meter ?? 'tokens'}${Number.isFinite(endsAt) && endsAt > 0 ? ` · 本期至 ${formatEffective(endsAt)}（${formatRemaining(endsAt, now)}）` : ' · 未返回本期到期时间'}`))
+        }),
       )
     }
 
@@ -1106,7 +1148,8 @@ window.__ModuleLoader__.load({
        */
       const probe = useCallback(
         async (id) => {
-          patch(id, { probing: true, error: undefined, results: undefined, emptyReason: undefined })
+          // Keep the latest claim verdict visible while the follow-up probe runs.
+          patch(id, { probing: true, emptyReason: undefined })
           try {
             /** /claimable 是 GET（id 走 query），不走 POST 版 api() 助手。 */
             const response = await fetch(`${API}/claimable?id=${encodeURIComponent(id)}`)
@@ -1134,6 +1177,7 @@ window.__ModuleLoader__.load({
             patch(id, {
               probing: false,
               plans,
+              error: undefined,
               sources: data.sources,
               startPlan: data.startPlan === null || data.startPlan === undefined ? undefined : data.startPlan,
               emptyReason,
@@ -1442,36 +1486,26 @@ window.__ModuleLoader__.load({
                     : null,
                   slot.loading === true
                     ? h('span', { className: 'zsp-muted' }, '领取中…（captcha 失败会自动重试一次）')
-                    : slot.error !== undefined
-                      ? h('span', { className: slot.emptyReason === 'failed' ? 'zsp-error' : 'zsp-muted' }, slot.error)
-                      : slot.results !== undefined
-                        ? h(
-                            'span',
-                            { className: 'zsp-muted' },
-                            slot.results
-                              .map((item) => {
-                                /** 忠实回传服务端裁决，不做含糊翻译。 */
-                                if (item.ok === true) {
-                                  return `✓ 领取成功${item.alreadyClaimed === true ? '（此前已领过，幂等）' : ''}`
-                                }
-                                /**
-                                 * 风控（3012 → `RISK_BLOCKED`）单独一句（1.0.2）。
-                                 *
-                                 * 这不是普通的「失败了」：宿主在抛出 RISK_BLOCKED 前
-                                 * **已自动清掉**该账号该模型的限流标记（pool.clearModelRateLimits，
-                                 * 见 plan-client 的 risk 分支）—— 也就是说用户此刻就能重试。
-                                 * 把「已自动清除…可立即重试」说出来，否则用户看到红字只会
-                                 * 以为账号坏了、去换号或反复点；而 3012 的冷却惩罚是账号级的
-                                 * （30 分钟 → 24 小时 → 停用），反复重试正是最坏的动作。
-                                 */
-                                if (item.code === 'RISK_BLOCKED') {
-                                  return '⚠ 上游风控拦截（3012，非额度问题）：已自动清除本账号限流标记，可立即重试'
-                                }
-                                const code = item.code !== undefined ? `code ${item.code}` : `HTTP ${item.httpStatus}`
-                                return `✗ ${code}：${item.message ?? item.error ?? '未知原因'}`
-                              })
-                              .join('；'),
-                          )
+                    : slot.results !== undefined
+                      ? h(
+                          'span',
+                          { className: 'zsp-claim-feedback', 'data-claim-feedback': 'true' },
+                          slot.results
+                            .map((item) => {
+                              /** 忠实回传服务端裁决，不做含糊翻译。 */
+                              if (item.ok === true) {
+                                return `✓ 领取成功${item.alreadyClaimed === true ? '（此前已领过，幂等）' : ''}`
+                              }
+                              if (item.code === 'RISK_BLOCKED') {
+                                return '⚠ 上游风控拦截（3012，非额度问题）：已自动清除本账号限流标记，可立即重试'
+                              }
+                              const code = item.code !== undefined ? `code ${item.code}` : `HTTP ${item.httpStatus}`
+                              return `✗ ${code}：${item.message ?? item.error ?? '未知原因'}`
+                            })
+                            .join('；'),
+                        )
+                      : slot.error !== undefined
+                        ? h('span', { className: slot.emptyReason === 'failed' ? 'zsp-error' : 'zsp-muted' }, slot.error)
                         : null,
                 ),
                 h(
@@ -1764,6 +1798,9 @@ window.__ModuleLoader__.load({
                 )
             : h('span', { className: 'zsp-error' }, balance.error ?? '余额查询失败'),
         h(UsageStatusBlock, { usage }),
+        balance !== undefined && balance.ok === true && balance.enterprise !== true && balance.startPlan
+          ? h(StartPlanActual, { startPlan: balance.startPlan })
+          : null,
         h(
           'div',
           { className: 'zsp-actions' },

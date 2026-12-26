@@ -573,6 +573,82 @@ function buildBalancePayload(data) {
     }
   }
   pending.sort((a, b) => a.effectiveAt - b.effectiveAt)
+  /**
+   * 实际已经领取/生效的套餐，而不是 client/configs 的资格预览。
+   * 保留 plans 与 balances 的对应关系，供面板显示真实用量与到期时间。
+   */
+  const plans = []
+  for (const plan of Array.isArray(data.plans) ? data.plans : []) {
+    if (typeof plan !== 'object' || plan === null) continue
+    const startsAt = toEpochMs(num(plan.starts_at) ?? 0)
+    const endsAt = toEpochMs(num(plan.ends_at) ?? 0)
+    plans.push({
+      userPlanId: typeof plan.user_plan_id === 'string' ? plan.user_plan_id : undefined,
+      planId: typeof plan.plan_id === 'string' ? plan.plan_id : undefined,
+      name: typeof plan.name === 'string' ? plan.name : undefined,
+      status: typeof plan.status === 'string' ? plan.status : undefined,
+      ...(startsAt > 0 ? { startsAt } : {}),
+      ...(endsAt > 0 ? { endsAt } : {}),
+      entitlements: (Array.isArray(plan.entitlements) ? plan.entitlements : [])
+        .filter(item => typeof item === 'object' && item !== null)
+        .map(item => {
+          const effectiveAt = toEpochMs(num(item.effective_at) ?? 0)
+          return {
+            entitlementId: typeof item.entitlement_id === 'string' ? item.entitlement_id : undefined,
+            showName: typeof item.show_name === 'string' ? item.show_name : undefined,
+            unitType: typeof item.unit_type === 'string' ? item.unit_type : undefined,
+            period: typeof item.period === 'string' ? item.period : undefined,
+            grantUnits: num(item.grant_units),
+            ...(effectiveAt > 0 ? { effectiveAt } : {}),
+            ...(endsAt > 0 ? { expiresAt: endsAt } : {}),
+          }
+        }),
+    })
+  }
+  const startLike = plans.filter(plan => /start[-_ ]?plan|体验/i.test(`${plan.planId ?? ''} ${plan.name ?? ''}`))
+  // 这里是「Start Plan 实际用量」，不是所有付费订阅的汇总；没有匹配的
+  // Start Plan 时宁可为空，也不能把其它套餐错误标成 Start Plan。
+  const shownPlans = startLike
+  const planIds = new Set(shownPlans.flatMap(plan => [plan.planId, plan.userPlanId]).filter(Boolean))
+  const planById = new Map()
+  for (const plan of shownPlans) {
+    if (plan.planId) planById.set(plan.planId, plan)
+    if (plan.userPlanId) planById.set(plan.userPlanId, plan)
+  }
+  let planBalances = []
+  for (const item of Array.isArray(data.balances) ? data.balances : []) {
+    if (typeof item !== 'object' || item === null) continue
+    const planId = typeof item.plan_id === 'string' ? item.plan_id : undefined
+    const userPlanId = typeof item.user_plan_id === 'string' ? item.user_plan_id : undefined
+    // 没有展示中的 Start Plan 时，其它套餐的余额桶同样不能混入。
+    if (planIds.size === 0 || (!planIds.has(planId) && !planIds.has(userPlanId))) continue
+    const ownerPlan = planById.get(userPlanId) ?? planById.get(planId)
+    const periodStart = toEpochMs(num(item.period_start) ?? 0)
+    const periodEnd = toEpochMs(num(item.period_end) ?? 0)
+    planBalances.push({
+      bucketId: typeof item.bucket_id === 'string' ? item.bucket_id : undefined,
+      entitlementId: typeof item.entitlement_id === 'string' ? item.entitlement_id : undefined,
+      userPlanId,
+      planId,
+      showName: typeof item.show_name === 'string' ? item.show_name : undefined,
+      unitType: typeof item.unit_type === 'string' ? item.unit_type : undefined,
+      meter: typeof item.meter === 'string' ? item.meter : undefined,
+      totalUnits: num(item.total_units) ?? 0,
+      usedUnits: num(item.used_units) ?? 0,
+      remainingUnits: num(item.remaining_units) ?? 0,
+      availableUnits: num(item.available_units) ?? num(item.remaining_units) ?? 0,
+      ...(periodStart > 0 ? { periodStart } : {}),
+      ...(periodEnd > 0 ? { periodEnd } : {}),
+      expiresAt: toEpochMs(num(item.expires_at) ?? 0) || ownerPlan?.endsAt || 0,
+    })
+  }
+  const startPlan = {
+    plans: shownPlans,
+    balances: planBalances,
+    active: shownPlans.some(plan => String(plan.status ?? '').toLowerCase() !== 'expired'
+      && String(plan.status ?? '').toLowerCase() !== 'inactive'
+      && (!plan.endsAt || plan.endsAt > serverNowMs)),
+  }
   let remaining = 0
   let total = 0
   for (const bucket of buckets) {
@@ -600,6 +676,7 @@ function buildBalancePayload(data) {
     buckets: ordered,
     remaining,
     total,
+    startPlan,
     ...(pending.length > 0 ? { pending } : {}),
     ...(expiresAt !== undefined ? { expiresAt } : {}),
     ...(buckets[0]?.showName !== undefined ? { planName: buckets[0].showName } : {}),

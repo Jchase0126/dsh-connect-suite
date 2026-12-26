@@ -713,6 +713,9 @@ export function makeManageRoutes(deps) {
                 ...(Array.isArray(balance.pending) && balance.pending.length > 0
                   ? { pending: balance.pending }
                   : {}),
+                ...(balance.startPlan && typeof balance.startPlan === 'object'
+                  ? { startPlan: balance.startPlan }
+                  : {}),
               },
       })
     } catch (error) {

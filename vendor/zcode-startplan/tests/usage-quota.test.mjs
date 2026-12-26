@@ -19,6 +19,7 @@ import {
   normalizeResetStatus,
   fetchCodingPlanResetStatus,
   fetchStartPlanPreview,
+  fetchBalance,
 } from '../lib/upstream-api.js'
 import { makeManageRoutes } from '../lib/manage-routes.js'
 
@@ -399,4 +400,58 @@ test('/usage: 两个上游互相隔离，一侧抛错另一侧仍成功；账号
   assert.equal(missing.status, 404)
   assert.equal(missing.body.ok, false)
   assert.match(missing.body.error, /账号不存在/)
+})
+
+test('fetchBalance: 保留已领取 Start Plan 的真实套餐、用量、周期与到期时间', async () => {
+  const serverTime = 1_760_000_000
+  const endsAt = serverTime + 86_400
+  const balance = await fetchBalance({ zcode_jwt: 'jwt', device_mid: 'mid' }, async () => jsonResponse({
+    code: 0,
+    data: {
+      server_time: serverTime,
+      plans: [
+        {
+          plan_id: 'zcode-v3-start-plan',
+          user_plan_id: 'user-plan-1',
+          name: 'Start Plan',
+          status: 'active',
+          starts_at: serverTime - 3_600,
+          ends_at: endsAt,
+          entitlements: [{ entitlement_id: 'ent-1', show_name: 'GLM-5.3', unit_type: 'tokens', period: 'daily', grant_units: 300_000_000, effective_at: serverTime - 3_600 }],
+        },
+        { plan_id: 'other-plan', user_plan_id: 'user-plan-2', name: '其他套餐', status: 'active', ends_at: endsAt, entitlements: [] },
+      ],
+      balances: [
+        { bucket_id: 'bucket-1', plan_id: 'zcode-v3-start-plan', user_plan_id: 'user-plan-1', show_name: 'GLM-5.3', unit_type: 'tokens', total_units: 300_000_000, used_units: 30_000_000, remaining_units: 270_000_000, available_units: 270_000_000, period_start: serverTime - 3_600, period_end: endsAt },
+        { bucket_id: 'bucket-2', plan_id: 'other-plan', show_name: '其他套餐', unit_type: 'tokens', total_units: 1_000, used_units: 200, remaining_units: 800, available_units: 800 },
+      ],
+    },
+  }))
+  assert.equal(balance.startPlan.active, true)
+  assert.deepEqual(balance.startPlan.plans.map(plan => plan.planId), ['zcode-v3-start-plan'])
+  assert.equal(balance.startPlan.plans[0].endsAt, endsAt * 1000)
+  assert.deepEqual(balance.startPlan.balances.map(bucket => bucket.bucketId), ['bucket-1'])
+  const bucket = balance.startPlan.balances[0]
+  assert.equal(bucket.usedUnits, 30_000_000)
+  assert.equal(bucket.remainingUnits, 270_000_000)
+  assert.equal(bucket.periodEnd, endsAt * 1000)
+  assert.equal(bucket.expiresAt, endsAt * 1000, '余额未单独返回到期时间时继承所属套餐的 ends_at')
+  // 通用额度汇总仍是既有语义，不因 Start Plan 真实用量展示而改变。
+  assert.equal(balance.remaining, 270_000_800)
+  assert.equal(balance.total, 300_001_000)
+})
+
+test('fetchBalance: 没有 Start Plan 时不把其它付费套餐误标为 Start Plan 实际用量', async () => {
+  const balance = await fetchBalance({ zcode_jwt: 'jwt', device_mid: 'mid' }, async () => jsonResponse({
+    code: 0,
+    data: {
+      server_time: 1_760_000_000,
+      plans: [{ plan_id: 'coding-plan-pro', user_plan_id: 'paid-1', name: 'Coding Plan Pro', status: 'active', ends_at: 1_760_086_400 }],
+      balances: [{ bucket_id: 'paid-bucket', plan_id: 'coding-plan-pro', user_plan_id: 'paid-1', show_name: 'GLM-5.3', total_units: 1_000, used_units: 200, remaining_units: 800, available_units: 800 }],
+    },
+  }))
+  assert.deepEqual(balance.startPlan.plans, [])
+  assert.deepEqual(balance.startPlan.balances, [])
+  assert.equal(balance.startPlan.active, false)
+  assert.equal(balance.remaining, 800, '通用余额汇总不受 Start Plan 展示过滤影响')
 })
