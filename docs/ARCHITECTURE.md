@@ -119,7 +119,7 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
 - `src/zcode-plan-provider.js` 注册新 provider `zcode-plan`。当保存的选择非空时，`listModels` 仅暴露所选官方付费目录模型；`prepareCall` / `stream` 调用官方 Anthropic 兼容通道。适配器复用现有账号池中的已启用付费账号，用平台业务登录凭据向官方换取短期 Coding Plan 项目令牌并缓存，然后直连 BigModel（`open.bigmodel.cn`）或 Z.AI（`api.z.ai`）。它不读取或解密官方 `credentials.json`，不把付费账号加入 Start Plan 免费选号池，也不消耗赠送额度。
 - `src/zcode-plan-wire.js` 是付费请求的纯转换层，不复用 Start Plan 的 `buildUpstreamBody`。DSH 在请求里给适配器的消息是带角色的对话记录（`system` / `developer` / `user` / `assistant` / `tool`，以及文字、思考、工具调用、工具结果、图片等块）；它把系统/开发者说明提升到顶层 `system`（输入中的 system 快照依序累积），把 assistant 工具调用转成 `tool_use`、把 `role: tool` 或 `tool-result` 转成配对的 `user.tool_result`，合并相邻同角色消息，并把同一用户批次中的提醒排在结果之后。无签名的历史思考不重发；缺失结果补明确错误，孤立/重复结果移除。图片先经宿主附件服务解析为官方可接受的图像内容，或降级为可读占位；非法工具参数容错为空对象。它不会重写原始会话事件。HTTP 400/413 的业务码 `1261` 或明确长提示文本与流内同类错误归一为 `CONTEXT_WINDOW_EXCEEDED`；其余 4xx → `INVALID_REQUEST`。这两种请求问题不切换账号，调用方应减少上下文/工具或检查参数，而不是重试。其余错误只输出本地白名单文案，上游原文最多用于有界分类，不原样透传。
 - 官方付费套餐与官方赠送的 Start Plan 是两种不同产品。ZCode Plan 页的套餐可用性来自官方**本机状态缓存**，不证明实时服务器权益；真实调用能力只由已选模型、付费账号与官方接口决定。Start Plan 余额投影在 `upstream-api.js` 中隔离显式付费套餐，只有缺少类型信息的旧响应退回全量聚合。付费推理失败返回脱敏终止错误，不输出上游正文或任何凭据。
-- Start Plan 面板在过滤付费账号前保存一份完整的原始账号摘要，只供“官方赠送 Start Plan · 活动抓取与领取”模块探领；余额、实时额度和免费选号仍只用过滤后的 Start Plan 账号列表。被归入 ZCode Plan 的账号会在领取模块标为“付费套餐账号”，可领取官方赠送活动，但不会进入免费模型池或消耗付费额度。
+- Start Plan 面板在过滤付费账号前保存一份完整的原始账号摘要。过滤后的 Start Plan 账号用于赠送余额、实时额度、账户卡与免费选号；原始摘要与过滤后的并集差额用于显示“已登录的其他套餐账号”轻量成员卡，只展示昵称/序号/渠道与两步确认删除，不读取或展示其订阅额度、进度条或选号开关，因此登录成功后不会看起来是 0 个账号。完整的原始摘要同时供“官方赠送 Start Plan · 活动抓取与领取”模块探领：被归入 ZCode Plan 的账号在领取模块标为“付费套餐账号”，可检查并领取官方赠送活动，但不会进入 Start Plan 的赠送额度展示、免费模型池或消耗付费额度。ZCode Start Plan 的设置面板不再渲染 OpenAI 兼容网关、API Keys 与分发密钥管理组件，也不请求对应管理接口；这些后端路由、组件定义及配置保留用于兼容。
 
 ## 运行时污染控制
 

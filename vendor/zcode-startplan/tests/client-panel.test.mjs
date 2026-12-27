@@ -168,6 +168,7 @@ function buildPanel() {
   const startPlanPreview = extractFunction('StartPlanPreview')
   const startPlanActual = extractFunction('StartPlanActual')
   const card = extractFunction('AccountCard')
+  const otherPoolCard = extractFunction('OtherPlanAccountCard')
   const claimSection = extractFunction('ClaimSection')
   const totalQuota = extractFunction('TotalQuota')
   const distKeys = extractFunction('DistributionKeysSection')
@@ -181,6 +182,7 @@ function buildPanel() {
     const Fragment = React.Fragment
     const { useState, useCallback, useEffect } = React
     const API = '/api/zcode-start-plan'
+    const CONFIRM_RESET_MS = 3000
     const api = async () => ({ ok: true, plans: [] })
     function NicknameEdit(props) { return h('span', null, props.nickname) }
     function Toggle() { return h('input', { type: 'checkbox' }) }
@@ -192,11 +194,12 @@ function buildPanel() {
     ${startPlanPreview}
     ${startPlanActual}
     ${card}
+    ${otherPoolCard}
     ${claimSection}
     ${totalQuota}
     ${distKeys}
     return {
-      AccountCard, QuotaMeter, ClaimSection, TotalQuota, DistributionKeysSection,
+      AccountCard, OtherPlanAccountCard, QuotaMeter, ClaimSection, TotalQuota, DistributionKeysSection,
       UsageLimitRow, ResetStatusBlock, UsageStatusBlock, StartPlanPreview, StartPlanActual,
       formatEffective, formatPendingUnits, formatRemaining, formatTokens,
       quotaLimitMeta, formatQuotaAmount, usageRemainingPercent, formatQuotaClock, startPlanPeriodLabel,
@@ -471,7 +474,7 @@ test('ClaimSection: 官方赠送 Start Plan 活动模块标出付费套餐账号
   assert.equal(findAll(tree, node => node.props?.['data-paid-plan-claim'] === 'true').length, 1)
 })
 
-test('Panel: 活动领取使用过滤前的完整账号池，不复用已隐藏付费账号的展示列表', () => {
+test('Panel: 活动领取使用过滤前的完整账号池；付费账号只展示轻量成员卡，不进入额度/选号列表', () => {
   const src = extractFunction('Panel')
   const preserveAt = src.indexOf("setGiftAccounts(Array.isArray(summary?.accounts)")
   const filterAt = src.indexOf('summary.accounts = summary.accounts.filter')
@@ -479,6 +482,51 @@ test('Panel: 活动领取使用过滤前的完整账号池，不复用已隐藏�
   assert.match(src, /const \[giftAccounts, setGiftAccounts\] = useState\(undefined\)/)
   assert.match(src, /paidPlanExclusive: !startPlanAccountIds\.has\(account\.id\)/)
   assert.match(src, /h\(ClaimSection,\s*\{\s*accounts: claimAccounts/)
+  assert.match(src, /giftAccounts\.filter\(\(account\) => !startPlanAccountIds\.has\(account\.id\)\)/)
+  assert.match(src, /已登录 \$\{giftAccounts\.length\} 个账号 · Start Plan 可用 \$\{accounts\?\.length \?\? 0\} 个/)
+  assert.match(src, /Array\.isArray\(giftAccounts\) && giftAccounts\.length === 0/)
+  assert.match(src, /h\(OtherPlanAccountCard,\s*\{[\s\S]{0,350}onRemove: \(\) => void act\('\/remove', \{ id: account\.id \}\)/)
+  const renderAt = src.indexOf('h(OtherPlanAccountCard')
+  const accountCardsAt = src.indexOf('h(AccountCard')
+  assert.ok(renderAt >= 0 && accountCardsAt > renderAt, '登录后的付费账号成员卡要先于 Start Plan 账号卡可见')
+  assert.doesNotMatch(src, /h\(OpenAiGatewaySection/)
+  assert.doesNotMatch(src, /h\(DistributionKeysSection/)
+  assert.doesNotMatch(src, /\/openai-gateway|\/distribution-keys/)
+})
+
+test('OtherPlanAccountCard: 登录成功的付费账号可见、可确认删除，但不展示订阅额度/进度条/选号开关', () => {
+  const panel = buildPanel()
+  const account = { id: 'paid-1', index: 1, nickname: 'esrupc96', channel: 'bigmodel', enabled: true }
+  let armed
+  let removed = 0
+  const view = (confirmId) => panel.render(panel.OtherPlanAccountCard({
+    account,
+    busy: false,
+    confirmId,
+    setConfirmId: (next) => { armed = next },
+    onRemove: () => { removed += 1 },
+  }))
+  const tree = view(undefined)
+  const text = textOf(tree)
+  assert.equal(tree.props['data-other-account'], 'true')
+  assert.match(text, /esrupc96/)
+  assert.match(text, /#1 · bigmodel/)
+  assert.match(text, /付费 Coding Plan/)
+  assert.match(text, /已保存在本机/)
+  assert.match(text, /不属于 Start Plan 赠送号池，不参与赠送额度选号/)
+  assert.doesNotMatch(text, /5 小时额度|每周额度|实时额度|余额/)
+  assert.equal(findAll(tree, (node) => node.props?.role === 'progressbar').length, 0)
+  assert.equal(findAll(tree, (node) => node.type === 'input').length, 0)
+  const buttons = () => findAll(tree, (node) => node.type === 'button')
+  buttons()[0].props.onClick()
+  assert.equal(armed, 'paid-1', '第一次点击只进入删除确认，不直接删除账号')
+  assert.equal(removed, 0)
+  const armedTree = view('paid-1')
+  const confirm = findAll(armedTree, (node) => node.type === 'button')[0]
+  assert.equal(textOf(confirm), '确认删除？')
+  confirm.props.onClick()
+  assert.equal(armed, undefined)
+  assert.equal(removed, 1)
 })
 
 test('ClaimSection: captcha 可用时不显示重启按钮', () => {

@@ -577,6 +577,19 @@ test('ZCode Plan paid quota meters derive remaining percent and never invent mis
   assert.deepEqual(fills.map(node => node.props['data-plan-percent']), ['25', '60', 'unknown'])
 })
 
+test('ZCode Start Plan shows a logged-in paid account as membership only and omits OpenAI/API key panels', () => {
+  assert.match(source, /data-other-account/)
+  assert.match(source, /function OtherPlanAccountCard\(props\)/)
+  assert.match(source, /giftAccounts\.filter\(\(account\) => !startPlanAccountIds\.has\(account\.id\)\)/)
+  assert.match(source, /已登录 \$\{giftAccounts\.length\} 个账号 · Start Plan 可用 \$\{accounts\?\.length \?\? 0\} 个/)
+  assert.match(source, /h\(OtherPlanAccountCard,\s*\{[\s\S]{0,350}onRemove: \(\) => void act\('\/remove', \{ id: account\.id \}\)/)
+  assert.match(source, /已保存在本机，但不属于 Start Plan 赠送号池，不参与赠送额度选号；额度与模型请在 ZCode Plan 查看。/)
+  assert.match(source, /h\(ClaimSection,\s*\{\s*accounts: claimAccounts/)
+  assert.doesNotMatch(source, /h\(OpenAiGatewaySection/)
+  assert.doesNotMatch(source, /h\(DistributionKeysSection/)
+  assert.doesNotMatch(source, /const \[distKeys, setDistKeys\]|setDistKeys\(|api\('\/openai-gateway'\)|fetch\(`\$\{API\}\/distribution-keys`\)/)
+})
+
 test('ZCode route badge registers when its optional services are available', () => {
   const { make, errors } = loadBundle()
   const mod = make()

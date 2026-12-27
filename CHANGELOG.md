@@ -2,6 +2,22 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.8] — 2026-12-27
+
+### 登录后的账号可见，同时不把订阅额度混入 Start Plan
+
+- **修复登录成功却显示 0 个账号**：1.5.6 为隔离付费额度，从 Start Plan 列表整卡过滤了归入 ZCode Plan 的付费账号，导致已登录账号被隐藏。现在原始登录记录仍保存在 `giftAccounts`，赠号池过滤只作用于余额、实时额度、统一选号与普通账号卡；被分类为付费的账号在 Start Plan 以独立轻量成员卡展示昵称、序号、渠道与“付费 Coding Plan”标签，支持两步确认删除。成员卡只表示登录记录已保存，没有余额/用量读数、进度条、选号开关，也不会参与赠送额度免费选号或消耗付费额度。
+- **保留赠送活动探领**：Start Plan 的“官方赠送 Start Plan · 活动抓取与领取”继续使用过滤前完整账号池，付费账号以“付费套餐账号”标记；仍可探领官方赠送活动。仅有付费账号时，Start Plan 明确提示赠送号池暂无可用账号，不再只见空白或误以为登录失败。
+- **精简无用面板**：从 ZCode Start Plan 设置面板移除 OpenAI 兼容端点、推理端点、API Keys 与分发密钥管理区的渲染，并停止面板对 `/openai-gateway`、`/distribution-keys` 的管理请求。后端接口、组件定义与兼容配置不删除，不影响既有部署；只是设置页不再展示这些入口。
+
+### 验证
+
+- `npm run verify`：**65/65 通过**；`npm run test:upstream:zcode`：**379/379 通过**。新增根生成物回归与组件行为测试：付费成员卡可见、不含订阅额度/进度条/输入开关、两步确认删除；仅付费时显示赠送池为空提示；活动领取仍用完整池；OpenAI/API Keys 管理组件不出现在生成的设置面板。
+- `npm run build:client` 重建 `client.js`（299991 字节），`npm run check` 验证确定性一致。
+- `npm pack` 生成 `dist/dsh-connect-suite-1.5.8.tgz`。
+
+**边界：**本轮只做了离线源码、生成物与组件渲染验证，没有重启桌面 DSH 或在实际窗口中点击验收。桌面端需重启/重新加载插件后才加载 1.5.8；仅刷新网页不能替换宿主已加载的客户端模块。隐藏入口不删除后端接口，也不改变 ZCode Plan 的付费模型调用方式。
+
 ## [1.5.7] — 2026-12-27
 
 ### ZCode Plan 正确适配真实 DSH 对话与工具历史

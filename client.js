@@ -1720,6 +1720,9 @@ window.__ModuleLoader__.load({
       .zsp-ok{color:var(--dsw-alias-state-success-primary);font-size:12px;word-break:break-word;margin:0}
       .zsp-card{display:flex;flex-direction:column;gap:6px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:8px;padding:10px 12px;min-width:0}
       .zsp-card[data-hidden=true]{opacity:.62}
+      /* 已登录、但不属于 Start Plan 赠送号池的账号：只展示登录成员关系，不混入额度/用量。 */
+      .zsp-other-accounts{display:flex;flex-direction:column;gap:6px;min-width:0}
+      .zsp-other-account{display:flex;flex-direction:column;gap:5px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;padding:8px 12px;min-width:0;background:var(--dsw-alias-bg-layer-1)}
       .zsp-group{display:flex;flex-direction:column;gap:8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:10px 12px;min-width:0}
       .zsp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
       .zsp-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
@@ -3467,6 +3470,68 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 已登录但不属于 Start Plan 的账号（当前为付费 Coding Plan）。
+     *
+     * 这里的「显示账号」只说明它确实在本机账号池里、登录已更新；不拉取或渲染
+     * 它的余额、实时额度、公开重置状态，也不提供 Start Plan 的模型栏开关。
+     * 付费额度和模型仍只在 ZCode Plan 页展示和使用，领取赠送活动由 ClaimSection
+     * 使用完整账号池独立处理。
+     */
+    function OtherPlanAccountCard(props) {
+      const { account, busy, confirmId, setConfirmId, onRemove } = props
+      const index = Number.isFinite(Number(account.index)) && account.index !== null && account.index !== '' ? `#${account.index}` : undefined
+      const meta = [index, channelLabel(account.channel)].filter(Boolean).join(' · ')
+      return h(
+        'div',
+        { className: 'zsp-other-account', 'data-other-account': 'true' },
+        h(
+          'div',
+          { className: 'zsp-row' },
+          h('span', { className: 'zsp-dot', 'data-on': account.enabled === true }),
+          h('span', { className: 'zsp-name' }, account.nickname ?? '未命名账号'),
+          meta ? h('span', { className: 'zsp-muted' }, meta) : null,
+          h('span', { className: 'zsp-chip' }, '付费 Coding Plan'),
+          h('span', { className: 'zsp-spacer' }),
+          confirmId === account.id
+            ? h(
+                'button',
+                {
+                  className: 'zsp-btn',
+                  'data-danger': 'true',
+                  disabled: busy,
+                  onClick: () => {
+                    setConfirmId?.(undefined)
+                    onRemove?.()
+                  },
+                },
+                '确认删除？',
+              )
+            : h(
+                'button',
+                {
+                  className: 'zsp-btn',
+                  'data-danger': 'true',
+                  disabled: busy,
+                  onClick: () => {
+                    setConfirmId?.(account.id)
+                    setTimeout(
+                      () => setConfirmId?.((current) => (current === account.id ? undefined : current)),
+                      CONFIRM_RESET_MS,
+                    )
+                  },
+                },
+                '删除',
+              ),
+        ),
+        h(
+          'span',
+          { className: 'zsp-muted' },
+          '已保存在本机，但不属于 Start Plan 赠送号池，不参与赠送额度选号；额度与模型请在 ZCode Plan 查看。',
+        ),
+      )
+    }
+
+    /**
      * 渠道选项（登录渠道与 lib/upstream-api.js 的 LOGIN_CHANNELS 对齐）。
      */
     const CHANNEL_OPTIONS = [
@@ -4160,7 +4225,6 @@ window.__ModuleLoader__.load({
       const [usages, setUsages] = useState({})
       const [busy, setBusy] = useState(false)
       const [confirmId, setConfirmId] = useState(undefined)
-      const [distKeys, setDistKeys] = useState(undefined)
 
       /**
        * 统一刷新：summary **立即返回**账号列表（0.6.7 起不在 summary 里拉余额），
@@ -4186,27 +4250,7 @@ window.__ModuleLoader__.load({
           } catch {
             /** 兼容上游/独立版：没有分类接口时保持原有行为。 */
           }
-          /** 局域网开关不在 summary 的旧字段里，单独合并，避免拨盘被刷回关闭。 */
-          try {
-            const live = await api('/openai-gateway')
-            if (summary?.openAiGateway && live?.ok === true) {
-              summary.openAiGateway = {
-                ...summary.openAiGateway,
-                enabledInSettings: live.enabledInSettings === true,
-                lan: live.lan === true,
-                lanInSettings: live.lanInSettings === true,
-                restartRequired: live.restartRequired === true,
-              }
-            }
-          } catch {
-            // 网关状态接口失败时保留 summary 里已有的字段。
-          }
           setData(summary)
-          /** 分发 key 列表（脱敏形态）单独拉（summary 不带它，见 manage-routes 注释）。 */
-          void fetch(`${API}/distribution-keys`).then(async (r) => {
-            const data = await r.json().catch(() => ({}))
-            if (r.ok) setDistKeys(Array.isArray(data.keys) ? data.keys : [])
-          }).catch(() => {})
           setError(undefined)
           const accounts = Array.isArray(summary?.accounts) ? summary.accounts : []
           const seeded = {}
@@ -4340,6 +4384,14 @@ window.__ModuleLoader__.load({
        * 所以领取模块拿到过滤前的完整账号池，并标出自付费套餐账号。
        */
       const startPlanAccountIds = new Set((accounts ?? []).map((account) => account.id))
+      /**
+       * 登录成功后即使账号被归类为付费套餐，也必须能在本页看到「已登录」这件事。
+       * 这里只从过滤前的成员列表里取差额做一张轻量成员卡；余额、用量、路由开关
+       * 仍只属于 Start Plan 的 accounts，避免再次把付费订阅额度混进赠送页。
+       */
+      const otherAccounts = Array.isArray(giftAccounts) && Array.isArray(accounts)
+        ? giftAccounts.filter((account) => !startPlanAccountIds.has(account.id))
+        : []
       const claimAccounts = Array.isArray(giftAccounts)
         ? giftAccounts.map((account) => ({ ...account, paidPlanExclusive: !startPlanAccountIds.has(account.id) }))
         : undefined
@@ -4358,7 +4410,14 @@ window.__ModuleLoader__.load({
             ? h(
                 'span',
                 { className: 'zsp-muted' },
-                `${[data.displayName ?? data.provider, `${accounts.length} 个账号`].filter(Boolean).join(' · ')}`,
+                `${
+                  [
+                    data.displayName ?? data.provider,
+                    otherAccounts.length > 0
+                      ? `已登录 ${giftAccounts.length} 个账号 · Start Plan 可用 ${accounts?.length ?? 0} 个`
+                      : `${accounts?.length ?? 0} 个账号`,
+                  ].filter(Boolean).join(' · ')
+                }`,
               )
             : null,
           h('span', { className: 'zsp-spacer' }),
@@ -4374,8 +4433,27 @@ window.__ModuleLoader__.load({
         notice !== undefined ? h('p', { className: 'zsp-muted', 'data-notice': 'true' }, `✓ ${notice}`) : null,
         data === undefined && error === undefined ? h('span', { className: 'zsp-muted' }, '加载中…') : null,
         h(AddAccountSection, { busy, onAdded: () => void load() }),
-        accounts !== undefined && accounts.length === 0
+        Array.isArray(giftAccounts) && giftAccounts.length === 0
           ? h('span', { className: 'zsp-muted' }, '账号池为空：用上方「添加账号」登录，或在插件目录运行 node bin/cli.mjs login。')
+          : null,
+        otherAccounts.length > 0
+          ? h(
+              'div',
+              { className: 'zsp-other-accounts', role: 'group', 'aria-label': '已登录的其他套餐账号' },
+              otherAccounts.map((account) =>
+                h(OtherPlanAccountCard, {
+                  key: account.id,
+                  account,
+                  busy,
+                  confirmId,
+                  setConfirmId,
+                  onRemove: () => void act('/remove', { id: account.id }),
+                }),
+              ),
+            )
+          : null,
+        accounts !== undefined && accounts.length === 0 && otherAccounts.length > 0
+          ? h('span', { className: 'zsp-muted', 'data-start-plan-pool-empty': 'true' }, 'Start Plan 赠送号池暂无可用账号；上方已登录的付费账号不参与赠送选号。')
           : null,
         /**
          * 账号区方块：最顶一行是「统一选号」+ 贴方块右上角的开关，
@@ -4424,8 +4502,6 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
-        h(OpenAiGatewaySection, { gateway: data?.openAiGateway, busy, onChanged: () => void load() }),
-        h(DistributionKeysSection, { keys: distKeys, accounts, busy, onChanged: () => void load() }),
         h(ClaimSection, {
           accounts: claimAccounts,
           busy,
