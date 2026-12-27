@@ -334,6 +334,34 @@ test('the usage panel reports credits, wallets and staleness from the snapshot',
   // The fixture wallet has total 1234 and one visible reward wallet.
   assert.ok(text.includes('1,234') || text.includes('1234'), 'the credit total is not shown')
   assert.ok(countOf(usage, node => node.type === 'dl') === 1, 'the per-wallet breakdown is missing')
+
+  const classes = classesOf(usage)
+  for (const name of ['ac-credit-card', 'ac-credit-summary', 'ac-credit-balance-value', 'ac-credit-subscription', 'ac-credit-ledger', 'ac-credit-wallets', 'ac-credit-wallet-name', 'ac-credit-wallet-value', 'ac-credit-updated']) {
+    assert.ok(classes.has(name), `the credits card is missing its ${name} layout hook`)
+  }
+  assert.ok(!classes.has('ac-stats'), 'the old four-column metric grid must not leave an empty track')
+  const terms = []
+  const definitions = []
+  walk(usage, node => {
+    if (node.type === 'dt') terms.push(textOf(node))
+    if (node.type === 'dd') definitions.push(textOf(node))
+  })
+  assert.deepEqual(terms, ['Reward credits'])
+  assert.deepEqual(definitions, ['1,234'], 'each wallet value belongs to the same row as its name')
+  const subscription = []
+  walk(usage, node => { if (node.props?.className === 'ac-credit-subscription') subscription.push(node) })
+  assert.equal(subscription.length, 1)
+  assert.equal(subscription[0].props['data-active'], 'false')
+})
+
+test('the credits card lays out three visual bands and resets native definition indentation', () => {
+  assert.match(source, /\.ac-credit-summary \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto;/)
+  assert.match(source, /\.ac-credit-balance-value \{[^}]*font-size: 32px;[^}]*font-variant-numeric: tabular-nums;/)
+  assert.match(source, /\.ac-credit-wallets \{ display: grid; margin: 0; padding: 0; \}/)
+  assert.match(source, /\.ac-credit-wallet \{ display: flex; align-items: center; justify-content: space-between;/)
+  assert.match(source, /\.ac-credit-wallet-value \{ margin: 0;/)
+  assert.match(source, /\.ac-credit-wallet-name \{ display: inline-flex;/)
+  assert.doesNotMatch(source, /\.ac-stats \{/)
 })
 
 test('the usage panel hides a stale balance instead of presenting it as current', async () => {

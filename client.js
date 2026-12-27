@@ -57,11 +57,14 @@ window.__ModuleLoader__.load({
     "account.addHint": "Use Add account to sign in here, or sign in through the AutoClaw desktop app and add the account from its local session.",
     "credits.title": "Credits",
     "credits.total": "Available credits",
+    "credits.breakdown": "Credit breakdown",
+    "credits.walletCount": "Credit types",
     "credits.unknown": "No current balance available",
     "credits.stale": "Cached credits are out of date; refresh for a current balance.",
     "credits.error": "Credit refresh failed: {error}",
     "credits.empty": "No wallet details available",
     "credits.subscription": "Subscription active",
+    "credits.subscriptionInactive": "No subscription",
     "credits.updated": "Updated {time}",
     "credits.badge": "Credits {credits}",
     "credits.open": "AutoClaw credits and account details",
@@ -204,11 +207,14 @@ window.__ModuleLoader__.load({
     "account.addHint": "点「添加账号」可在此登录，也可先在 AutoClaw 桌面应用登录，再添加并扫描本机登录态。",
     "credits.title": "积分",
     "credits.total": "可用积分",
+    "credits.breakdown": "积分明细",
+    "credits.walletCount": "积分类型",
     "credits.unknown": "暂无当前余额",
     "credits.stale": "积分缓存已过时，刷新后可查看当前余额。",
     "credits.error": "积分刷新失败：{error}",
     "credits.empty": "暂无钱包明细",
     "credits.subscription": "订阅有效",
+    "credits.subscriptionInactive": "未订阅",
     "credits.updated": "更新：{time}",
     "credits.badge": "积分 {credits}",
     "credits.open": "AutoClaw 积分与账号详情",
@@ -410,9 +416,31 @@ window.__ModuleLoader__.load({
       .ac-model-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsh-font-family-code-default); font-size: 11px; overflow-wrap: anywhere; }
       .ac-alias { min-width: 130px; }
       .ac-reasoning { min-width: 96px; }
-      .ac-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-      .ac-stat { padding: 10px 0; border-top: 0.5px solid var(--dsw-alias-settings-card-stroke); }
-      .ac-stat strong { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      /* Credits: a compact balance summary and a dedicated, non-indented wallet ledger. */
+      .ac-credit-card { padding: 20px; }
+      .ac-credit-card .ac-section-head { align-items: flex-start; gap: 12px; }
+      .ac-credit-card .ac-section-head h3 { font-size: 15px; line-height: 22px; }
+      .ac-credit-updated { display: inline-flex; align-items: center; max-width: 100%; padding: 2px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      .ac-credit-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px 20px; margin-top: 14px; padding: 16px 18px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 10px); background: linear-gradient(135deg, var(--dsw-alias-bg-layer-2), var(--dsw-alias-bg-base)); }
+      .ac-credit-dialog .ac-credit-summary { margin-top: 0; }
+      .ac-credit-balance { display: grid; gap: 5px; min-width: 0; }
+      .ac-credit-balance-label { color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; line-height: 18px; letter-spacing: .02em; }
+      .ac-credit-balance-value { color: var(--dsw-alias-label-primary); font-size: 32px; font-weight: 650; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+      .ac-credit-subscription { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+      .ac-credit-subscription::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .65; }
+      .ac-credit-subscription[data-active='true'] { border-color: currentColor; color: var(--dsw-alias-state-success-primary); }
+      .ac-credit-ledger { margin-top: 14px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-base); overflow: hidden; }
+      .ac-credit-ledger-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-bottom: 0.5px solid var(--dsw-alias-settings-card-stroke); }
+      .ac-credit-ledger-title { color: var(--dsw-alias-label-primary); font-size: 12px; font-weight: 600; line-height: 18px; }
+      .ac-credit-ledger-count { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .ac-credit-wallets { display: grid; margin: 0; padding: 0; }
+      .ac-credit-wallet { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; min-height: 42px; padding: 10px 14px; border-bottom: 0.5px solid var(--dsw-alias-settings-card-stroke); }
+      .ac-credit-wallet:last-child { border-bottom: 0; }
+      .ac-credit-wallet-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere; }
+      .ac-credit-wallet-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-brand-primary); }
+      .ac-credit-wallet-value { margin: 0; color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+      .ac-page .ac-credit-empty { margin: 14px 0 0; padding: 14px; border: 0.5px dashed var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-base); text-align: center; }
+      .ac-credit-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px 10px; }
       .ac-page .ac-toggle { position: relative; width: 38px; min-height: 22px; height: 22px; padding: 0; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); }
       .ac-page .ac-toggle[aria-checked='true'] { background: var(--dsw-alias-button-primary-fill); border-color: var(--dsw-alias-button-primary-fill); }
       .ac-toggle-knob { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--dsw-alias-bg-base); transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out); }
@@ -436,7 +464,11 @@ window.__ModuleLoader__.load({
         .ac-row { grid-template-columns: minmax(0, 1fr); }
         .ac-account-card { grid-template-columns: auto minmax(0, 1fr); }
         .ac-account-actions { grid-column: 1 / -1; justify-content: flex-start; }
-        .ac-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .ac-credit-card { padding: 16px; }
+        .ac-credit-summary { gap: 10px 12px; padding: 14px; }
+        .ac-credit-balance-value { font-size: 28px; }
+        .ac-credit-wallet { align-items: flex-start; gap: 8px 12px; }
+        .ac-credit-wallet-value { white-space: normal; overflow-wrap: anywhere; }
         .ac-page .ac-tabs > button { padding: 4px 6px; font-size: 13px; }
         .ac-actions { justify-content: flex-start; }
       }
@@ -761,8 +793,8 @@ window.__ModuleLoader__.load({
     function ErrorLine(props) { return props.children ? h('p', { className: 'ac-feedback', 'data-tone': 'error', role: 'alert' }, props.children) : null }
 
     /** Bordered section panel: heading, optional note, then content. */
-    function Section({ title, note, actions, children }) {
-      return h('section', { className: 'ac-section' },
+    function Section({ title, note, actions, className, children }) {
+      return h('section', { className: 'ac-section' + (className ? ' ' + className : '') },
         h('div', { className: 'ac-section-head' }, h('h3', null, title), actions ?? null),
         note ? h('p', { className: 'ac-muted' }, note) : null,
         children)
@@ -1108,23 +1140,43 @@ window.__ModuleLoader__.load({
         document.head.appendChild(script)
       })
     }
+    function creditWalletText(wallet, language) {
+      if (typeof wallet.view === 'string' && wallet.view.trim() !== '') return wallet.view
+      if (typeof wallet.display === 'string' && wallet.display.trim() !== '') return wallet.display
+      return formatNumber(wallet.balance, language)
+    }
+    /** Wallet rows pair each term with its value in one aligned flex row. */
+    function CreditWalletList({ entries, language }) {
+      if (!entries.length) return null
+      return h('dl', { className: 'ac-credit-wallets' }, entries.map((wallet, index) => {
+        const entry = wallet || {}
+        return h('div', { className: 'ac-credit-wallet', key: String(entry.type ?? 'wallet') + '-' + index },
+          h('dt', { className: 'ac-credit-wallet-name' },
+            h('span', { className: 'ac-credit-wallet-dot', 'aria-hidden': true }),
+            h('span', null, entry.name || entry.type || '—')),
+          h('dd', { className: 'ac-credit-wallet-value' }, creditWalletText(entry, language)))
+      }))
+    }
     function Credits({ state, t, language }) {
       const snapshot = state.snapshot
       if (!snapshot) return null
       const wallet = snapshot.wallet
       const usable = balanceUsable(state, Date.now())
       const entries = wallet && Array.isArray(wallet.visible) ? wallet.visible : []
-      return h('div', { className: 'ac-stack' },
-        h('div', null, h('div', { className: 'ac-muted' }, t('credits.total')), h('div', { className: '' }, usable && wallet ? formatNumber(wallet.total, language) : '—')),
+      const updatedAt = typeof snapshot.walletUpdatedAt === 'number' ? snapshot.walletUpdatedAt : snapshot.updatedAt
+      return h('div', { className: 'ac-stack ac-credit-dialog' },
+        h('div', { className: 'ac-credit-summary' },
+          h('div', { className: 'ac-credit-balance' },
+            h('span', { className: 'ac-credit-balance-label' }, t('credits.total')),
+            h('strong', { className: 'ac-credit-balance-value' }, usable && wallet ? formatNumber(wallet.total, language) : '—')),
+          usable && wallet ? h('span', { className: 'ac-credit-subscription', 'data-active': wallet.hasSubscription ? 'true' : 'false' },
+            wallet.hasSubscription ? t('credits.subscription') : t('credits.subscriptionInactive')) : null),
         h(ErrorLine, null, snapshot.walletError ? t('credits.error', { error: snapshot.walletError }) : ''),
         snapshot.walletStale ? h('p', { className: 'ac-feedback', 'data-tone': 'error' }, t('credits.stale')) : null,
         !usable ? h('p', { className: 'ac-muted' }, t('credits.unknown')) : null,
-        usable && entries.length ? h('dl', { className: '' }, entries.map((wallet, index) => h(React.Fragment, { key: String(wallet.type) + '-' + index },
-          h('dt', null, wallet.name || wallet.type),
-          h('dd', null, typeof wallet.view === 'string' && wallet.view.trim() !== '' ? wallet.view : typeof wallet.display === 'string' && wallet.display.trim() !== '' ? wallet.display : formatNumber(wallet.balance, language))
-        ))) : usable ? h('p', { className: 'ac-muted' }, t('credits.empty')) : null,
-        usable && wallet && wallet.hasSubscription ? h('span', { className: 'ac-muted' }, t('credits.subscription')) : null,
-        h('span', { className: 'ac-muted' }, t('credits.updated', { time: formatTime(typeof snapshot.walletUpdatedAt === 'number' ? snapshot.walletUpdatedAt : snapshot.updatedAt, language) }))
+        usable && entries.length ? h(CreditWalletList, { entries, language }) : usable ? h('p', { className: 'ac-muted' }, t('credits.empty')) : null,
+        h('div', { className: 'ac-credit-foot' },
+          h('span', { className: 'ac-credit-updated' }, t('credits.updated', { time: formatTime(updatedAt, language) })))
       )
     }
     function Feedback({ state, t }) {
@@ -1298,24 +1350,25 @@ window.__ModuleLoader__.load({
         ? t('credits.updated', { time: formatTime(snapshot.walletUpdatedAt, language) })
         : t('credits.unknown')
       return h(React.Fragment, null,
-        h(Section, { title: t('credits.title'), note: updated },
-          h('div', { className: 'ac-stats' },
-            h('div', { className: 'ac-stat' },
-              h('strong', null, total),
-              h('span', { className: 'ac-muted' }, t('credits.total'))),
-            h('div', { className: 'ac-stat' },
-              h('strong', null, String(wallets.length)),
-              h('span', { className: 'ac-muted' }, t('credits.title'))),
-            h('div', { className: 'ac-stat' },
-              h('strong', null, wallet && wallet.hasSubscription ? t('credits.subscription') : '—'),
-              h('span', { className: 'ac-muted' }, t('credits.subscription')))),
+        h(Section, {
+          title: t('credits.title'), className: 'ac-credit-card',
+          actions: h('span', { className: 'ac-credit-updated' }, updated),
+        },
+          h('div', { className: 'ac-credit-summary' },
+            h('div', { className: 'ac-credit-balance' },
+              h('span', { className: 'ac-credit-balance-label' }, t('credits.total')),
+              h('strong', { className: 'ac-credit-balance-value' }, total)),
+            h('span', { className: 'ac-credit-subscription', 'data-active': usable && wallet && wallet.hasSubscription ? 'true' : 'false' },
+              !usable || !wallet ? '—' : wallet.hasSubscription ? t('credits.subscription') : t('credits.subscriptionInactive'))),
           snapshot.walletStale ? h('p', { className: 'ac-feedback', 'data-tone': 'error' }, t('credits.stale')) : null,
           snapshot.walletError ? h(ErrorLine, null, t('credits.error', { error: snapshot.walletError })) : null,
           wallets.length
-            ? h('dl', { className: '' }, wallets.map((entry, position) => h(React.Fragment, { key: String(entry.type) + '-' + position },
-            h('dt', null, entry.name || entry.type || '—'),
-            h('dd', null, entry.view || formatNumber(entry.balance, language)))))
-          : h('p', { className: 'ac-muted' }, t('credits.empty'))),
+            ? h('div', { className: 'ac-credit-ledger' },
+              h('div', { className: 'ac-credit-ledger-head' },
+                h('span', { className: 'ac-credit-ledger-title' }, t('credits.breakdown')),
+                h('span', { className: 'ac-credit-ledger-count' }, t('credits.walletCount') + ' · ' + wallets.length)),
+              h(CreditWalletList, { entries: wallets, language }))
+          : h('p', { className: 'ac-credit-empty ac-muted' }, t('credits.empty'))),
         snapshot.lastFailure
           ? h(Section, { title: t('connection.lastFailure', { model: snapshot.lastFailure.model || '—', message: '' }) },
             h(ErrorLine, null, snapshot.lastFailure.message))

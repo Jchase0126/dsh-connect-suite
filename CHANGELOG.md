@@ -2,6 +2,21 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.4] — 2026-12-27
+
+### AutoClaw 积分卡界面优化
+
+- **重新设计积分概览**：不再使用会空出第四列的旧四列网格。标题与更新时间改为左右对齐，更新时间收进轻量胶囊标签；可用积分以 32px 等宽数字作为主视觉，旁边以状态胶囊显示订阅状态。
+- **修复钱包明细缩进与对齐**：为 `dl / dt / dd` 增加专用积分明细表与行布局，显式清除浏览器默认的 `dd` 左缩进；钱包名称与数值同一行左右对齐，长数值可在窄屏安全换行。`reward` 积分等明细不再出现“标签在上、数值掉到下一行且向右缩进”的问题。
+- **同步优化输入区积分弹窗**：共用同一套余额摘要、订阅状态和钱包明细行样式，保持设置页与弹窗的字体层次、间距和圆角一致。
+- **补齐中英文文案**：新增“积分明细 / Credit breakdown”“积分类型 / Credit types”“未订阅 / No subscription”。
+
+### 验证
+
+- AutoClaw 相关离线回归（`unit`、`login`、`startup-session`、`client-render`、`client-contract`）：**87/87 通过**。
+- `npm run verify`：**45/45 通过**（含生成物一致性检查）。
+- 使用真实组件 CSS 在 Chrome 无头模式生成 523px 宽的静态预览，检查了积分设置卡与积分弹窗的字体层次、列对齐及底部边界；该静态预览不等同于运行中 DSH 的在线验收。
+
 ## [1.5.3] — 2026-12-27
 
 ### AutoClaw 本机登录修复
