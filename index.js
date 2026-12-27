@@ -146,7 +146,8 @@ export function apply(ctx, config) {
     try {
       ctx.inject(['webServer'], webCtx => {
         if (!webCtx || !webCtx.webServer || typeof webCtx.webServer.register !== 'function') return
-        for (const route of makeZcodePlanRoutes()) {
+        const dataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
+        for (const route of makeZcodePlanRoutes({ dataDir })) {
           const undo = webCtx.webServer.register(route)
           if (typeof undo === 'function') cleanups.push({ label: 'zcode-plan-route', dispose: undo })
         }

@@ -21,7 +21,7 @@ import {
   fetchStartPlanPreview,
   fetchBalance,
 } from '../lib/upstream-api.js'
-import { makeManageRoutes } from '../lib/manage-routes.js'
+import { makeManageRoutes, isPaidCodingPlanQuota } from '../lib/manage-routes.js'
 
 const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -458,4 +458,47 @@ test('fetchBalance: 没有 Start Plan 时不把其它付费套餐误标为 Start
   assert.deepEqual(balance.buckets, [])
   assert.equal(balance.remaining, 0, '付费 Coding Plan 的额度绝不能进入 Start Plan 账号池')
   assert.equal(balance.total, 0)
+})
+
+test('付费账号分类：CREDIT_LIMIT 的 5h/周限额归 ZCode Plan，Start Plan 额度类型与未知形状不误判', () => {
+  assert.equal(isPaidCodingPlanQuota({ limits: [{ type: 'CREDIT_LIMIT', unit: 3, number: 5, usage: 2000 }] }), true)
+  assert.equal(isPaidCodingPlanQuota({ limits: [{ type: 'CREDIT_LIMIT', unit: 6, number: 1 }] }), true)
+  assert.equal(isPaidCodingPlanQuota({ limits: [{ type: 'TOKENS_LIMIT', unit: 3, number: 2000, usage: 2000 }] }), false)
+  assert.equal(isPaidCodingPlanQuota({ limits: [{ type: 'TIME_LIMIT', unit: 5, number: 1 }] }), false)
+  assert.equal(isPaidCodingPlanQuota({ limits: [{ type: 'CREDIT_LIMIT', unit: 3, number: 0 }] }), false)
+  assert.equal(isPaidCodingPlanQuota(undefined), false)
+})
+
+test('/paid-accounts: 只返回已识别的付费账号并脱敏，查询失败保持未知', async () => {
+  const mixedPool = {
+    list({ withCredentials } = {}) {
+      return [
+        { id: 'paid-1', nickname: 'Paid', user_id: 'u1', enabled: true, added_at: 1, model_rate_limits: {}, ...(withCredentials === true ? { credential: { ...credential, login_channel: 'bigmodel' } } : {}) },
+        { id: 'gift-1', nickname: 'Gift', user_id: 'u2', enabled: true, added_at: 2, model_rate_limits: {}, ...(withCredentials === true ? { credential: { ...credential, login_channel: 'zai' } } : {}) },
+        { id: 'unknown-1', nickname: 'Unknown', user_id: 'u3', enabled: true, added_at: 3, model_rate_limits: {}, ...(withCredentials === true ? { credential: { ...credential, login_channel: 'zai' } } : {}) },
+      ]
+    },
+  }
+  const routes = makeManageRoutes({
+    pool: mixedPool,
+    client: {},
+    fetchQuotaLimits: async (cred) => {
+      if (cred.login_channel === 'zai') throw new Error('offline')
+      return { limits: [{ type: 'CREDIT_LIMIT', unit: 3, number: 5, usage: 2000, remaining: 2000, percentage: 0, remainingPercent: 100 }, { type: 'CREDIT_LIMIT', unit: 6, number: 1, usage: 10000, remaining: 7859, percentage: 21, remainingPercent: 79 }], fetchedAt: 1 }
+    },
+    settings: {},
+    log: () => {},
+  })
+  const res = await callRoute(routes, '/api/zcode-start-plan/paid-accounts', { url: '/api/zcode-start-plan/paid-accounts' })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.ok, true)
+  assert.equal(res.body.total, 3)
+  assert.equal(res.body.unknown, 2)
+  assert.equal(res.body.accounts.length, 1)
+  assert.equal(res.body.accounts[0].id, 'paid-1')
+  assert.equal(res.body.accounts[0].limits.length, 2)
+  const raw = JSON.stringify(res.body)
+  assert.equal(raw.includes('ZCODE_RAW_JWT'), false)
+  assert.equal(raw.includes('BIGMODEL_ACCESS_TOKEN'), false)
+  assert.equal(raw.includes('DEVICE_MID_FOR_TEST'), false)
 })

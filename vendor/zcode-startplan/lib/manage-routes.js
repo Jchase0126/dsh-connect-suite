@@ -196,6 +196,22 @@ export function riskBlockedOfEntry(entry) {
  * }} deps
  * @returns {Array<{ kind: 'exact', path: string, handler: (req: any, res: any) => Promise<void> }>}
  */
+/**
+ * 付费 Coding Plan 与官方赠送 Start Plan 的额度形状不同。
+ *
+ * Start Plan 账号的付费套餐/体验权益在 balance.startPlan 中；付费账号的
+ * /quota/limit 会返回按 5 小时（unit=3）、每周（unit=6）限额的
+ * CREDIT_LIMIT，而 Start Plan 的赠送额度不是这个类型。没有足够证据时
+ * 返回 false，让未知账号留在原列表，绝不静默隐藏。
+ */
+export function isPaidCodingPlanQuota(result) {
+  const limits = Array.isArray(result?.limits) ? result.limits : []
+  return limits.some((limit) =>
+    String(limit?.type ?? '') === 'CREDIT_LIMIT'
+    && (Number(limit?.unit) === 3 || Number(limit?.unit) === 6)
+    && Number(limit?.number) > 0)
+}
+
 export function makeManageRoutes(deps) {
   const pool = deps.pool
   const fetchBalance = deps.fetchBalance
@@ -757,6 +773,51 @@ export function makeManageRoutes(deps) {
         .catch((error) => ({ ok: false, reason: 'failed', error: messageOf(error) })),
     ])
     writeJson(res, 200, { ok: true, id, quota, reset })
+  }
+
+  /**
+   * 已归入 ZCode Plan 的付费账号（只读，脱敏）。
+   *
+   * 池子里的登录凭据仍由同一个账号池保管，避免用户重新登录；但 Start Plan
+   * 面板会排除这里返回的 id，并把这些账号展示在独立的 ZCode Plan 页。
+   * 查询失败的账号视为未知，留在 Start Plan，不隐藏也不伪造为付费。
+   */
+  const paidAccountsHandler = async (req, res) => {
+    if (req?.method && req.method !== 'GET') {
+      writeJson(res, 405, { ok: false, error: '只支持 GET 只读查询' })
+      return
+    }
+    const quotaFn = typeof deps.fetchQuotaLimits === 'function' ? deps.fetchQuotaLimits : fetchQuotaLimits
+    const entries = pool.list({ withCredentials: true })
+    const checked = await Promise.all(entries.map(async (entry) => {
+      try {
+        const quota = await quotaFn(entry.credential)
+        if (!quota || !Array.isArray(quota.limits)) return { paid: false }
+        if (!isPaidCodingPlanQuota(quota)) return { paid: false }
+        const view = publicAccount(entry, entries.indexOf(entry))
+        return {
+          paid: true,
+          account: {
+            id: view.id,
+            nickname: view.nickname,
+            channel: view.channel ?? entry.credential?.login_channel ?? 'bigmodel',
+            enabled: view.enabled,
+            limits: quota.limits,
+            ...(Number.isFinite(quota.fetchedAt) ? { fetchedAt: quota.fetchedAt } : {}),
+          },
+        }
+      } catch {
+        return { paid: false }
+      }
+    }))
+    const accounts = checked.filter((item) => item.paid === true).map((item) => item.account)
+    writeJson(res, 200, {
+      ok: true,
+      accounts,
+      total: entries.length,
+      unknown: entries.length - accounts.length,
+      fetchedAt: Date.now(),
+    })
   }
 
   /** 启用 / 停用。 */
@@ -1352,6 +1413,7 @@ export function makeManageRoutes(deps) {
     { kind: 'exact', path: `${MANAGE_PREFIX}/routing`, handler: guard(routingHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/balance`, handler: guard(balanceHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/usage`, handler: guard(usageHandler) },
+    { kind: 'exact', path: `${MANAGE_PREFIX}/paid-accounts`, handler: guard(paidAccountsHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/set-enabled`, handler: guard(setEnabledHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/remove`, handler: guard(removeHandler) },
     { kind: 'exact', path: `${MANAGE_PREFIX}/reset-limits`, handler: guard(resetLimitsHandler) },

@@ -1,9 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { apply } from '../index.js'
-import { ZCODE_PLAN_OVERVIEW_PATH, makeZcodePlanRoutes, projectOfficialCodingPlanCache, readLocalZcodePlanOverview } from '../src/zcode-plan.js'
+import {
+  ZCODE_PLAN_MODELS_PATH,
+  ZCODE_PLAN_OVERVIEW_PATH,
+  fetchOfficialPaidModelCatalog,
+  makeZcodePlanRoutes,
+  projectOfficialCodingPlanCache,
+  projectOfficialPaidModelCatalog,
+  readLocalZcodePlanOverview,
+  readZcodePlanSelection,
+  saveZcodePlanSelection,
+} from '../src/zcode-plan.js'
 import { createFakeContext, tempDir, waitFor, withFetch } from './helpers.mjs'
 
 const offlineFetch = async () => { throw new Error('offline during tests') }
@@ -113,4 +124,133 @@ test('merged host registers the separate ZCode Plan route and disposes it with t
     // two routes owned by this merged host (the vendor routes use that scope).
     assert.equal(fake.state.webRoutes.some(record => record.active && [ZCODE_PLAN_OVERVIEW_PATH, '/api/autoclaw'].includes(record.route.path)), false)
   })
+})
+
+const officialCatalogDocument = {
+  revision: 52,
+  config: {
+    providerConfigRules: {
+      providerRules: [
+        { providerId: 'account:bigmodel-individual-coding-plan', config: { builtinModelIds: ['GLM-5.4', 'GLM-5.3', 'GLM-5.3-Flash'] } },
+        { providerId: 'account:bigmodel-team-coding-plan', config: { builtinModelIds: ['GLM-5.4'] } },
+        { providerId: 'account:zai-individual-coding-plan', config: { builtinModelIds: ['GLM-5.4', 'GLM-5.3'] } },
+        { providerId: 'account:bigmodel-start-plan', config: { builtinModelIds: ['GIFT-ONLY'] } },
+        { providerId: 'account:zai-offpeak-idle-plan', config: { builtinModelIds: ['OFFPEAK-ONLY'] } },
+      ],
+    },
+    modelConfigRules: {
+      builtinProviderModelRules: [
+        { providerId: 'account:bigmodel-individual-coding-plan', modelId: 'GLM-5.2', config: { enabled: true } },
+        { providerId: 'account:bigmodel-individual-coding-plan', modelId: 'GLM-5-Turbo', config: { enabled: true } },
+        { providerId: 'account:zai-team-coding-plan', modelId: 'GLM-5-Turbo', config: { enabled: true } },
+        { providerId: 'account:bigmodel-individual-coding-plan', modelId: 'DISABLED-MODEL', config: { enabled: false } },
+        { providerId: 'account:bigmodel-start-plan', modelId: 'GIFT-RULE-ONLY', config: { enabled: true } },
+        { providerId: 'account:zai-individual-coding-plan', modelId: 'GLM-5.3-Flash', extra: { secret: 'DO-NOT-COPY' } },
+      ],
+    },
+  },
+}
+
+test('official paid catalogue projection keeps only paid Coding Plan model ids and provider modes', () => {
+  const projected = projectOfficialPaidModelCatalog(officialCatalogDocument)
+  assert.equal(projected.revision, 52)
+  assert.deepEqual(projected.models.map(model => model.id), ['GLM-5.4', 'GLM-5.3', 'GLM-5.3-Flash', 'GLM-5.2', 'GLM-5-Turbo'])
+  const flash = projected.models.find(model => model.id === 'GLM-5.3-Flash')
+  assert.deepEqual(flash.providers, [
+    { provider: 'bigmodel', modes: ['individual'] },
+    { provider: 'zai', modes: ['individual'] },
+  ])
+  assert.doesNotMatch(JSON.stringify(projected), /GIFT|OFFPEAK|DISABLED|DO-NOT-COPY/)
+  assert.throws(() => projectOfficialPaidModelCatalog({ config: {} }), /格式异常/)
+})
+
+test('official paid catalogue fetches public configs then trusted z.ai directory without credentials', async () => {
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init })
+    if (calls.length === 1) {
+      return new Response(JSON.stringify({ data: { configs: { builtin_provider_config_json: 'https://cdn-zcode.z.ai/zcode/assets/catalog.json' } } }), { status: 200 })
+    }
+    return new Response(JSON.stringify(officialCatalogDocument), { status: 200 })
+  }
+  const catalog = await fetchOfficialPaidModelCatalog({ fetchImpl })
+  assert.equal(catalog.ok, true)
+  assert.equal(catalog.revision, 52)
+  assert.match(catalog.source, /候选模型/)
+  assert.equal(catalog.models.length, 5)
+  assert.equal(typeof catalog.fetchedAt, 'number')
+  assert.match(calls[0].url, /^https:\/\/zcode\.z\.ai\/api\/v1\/client\/configs\?/)
+  assert.equal(calls[1].url, 'https://cdn-zcode.z.ai/zcode/assets/catalog.json')
+  for (const call of calls) assert.equal(new Headers(call.init.headers).has('authorization'), false)
+  const rejected = await fetchOfficialPaidModelCatalog({ fetchImpl: async () => new Response(JSON.stringify({ data: { configs: { builtin_provider_config_json: 'https://evil.example/catalog.json' } } }), { status: 200 }) })
+    .catch(error => error)
+  assert.match(rejected.message, /不在受信任的 z\.ai 域名下/)
+})
+
+test('paid model selection persists separately from the pool, deduplicates and rejects malformed input', async () => {
+  const dir = tempDir('zcode-plan-selection-')
+  try {
+    assert.deepEqual(await readZcodePlanSelection({ dataDir: dir.dir }), [])
+    assert.deepEqual(await saveZcodePlanSelection([' GLM-5.4 ', 'GLM-5.3', 'GLM-5.4'], { dataDir: dir.dir }), ['GLM-5.4', 'GLM-5.3'])
+    assert.deepEqual(await readZcodePlanSelection({ dataDir: dir.dir }), ['GLM-5.4', 'GLM-5.3'])
+    assert.equal(JSON.parse(readFileSync(join(dir.dir, 'zcode-plan-selection.json'), 'utf8')).version, 1)
+    await assert.rejects(() => saveZcodePlanSelection('GLM-5.4', { dataDir: dir.dir }), /格式无效/)
+    await assert.rejects(() => saveZcodePlanSelection(['valid', ''], { dataDir: dir.dir }), /格式无效/)
+    writeFileSync(join(dir.dir, 'zcode-plan-selection.json'), '{ broken json')
+    assert.deepEqual(await readZcodePlanSelection({ dataDir: dir.dir }), [])
+  } finally {
+    dir.cleanup()
+  }
+})
+
+test('ZCode Plan models route reads official candidates, saves selection and isolates catalogue failures', async () => {
+  const dir = tempDir('zcode-plan-models-route-')
+  const makeResponse = () => ({ writableEnded: false, destroyed: false, writeHead(status, headers) { this.status = status; this.headers = headers }, end(text) { this.text = text; this.writableEnded = true } })
+  const request = (method, body, contentType = 'application/json') => {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
+    req.method = method
+    req.headers = body === undefined ? {} : { 'content-type': contentType }
+    return req
+  }
+  try {
+    const catalog = { ok: true, source: '官方公开客户端模型目录（候选模型，不代表账号实时权益）', fetchedAt: 123, revision: 52, models: [{ id: 'GLM-5.4', name: 'GLM-5.4', providers: [{ provider: 'bigmodel', modes: ['individual'] }] }] }
+    const routes = makeZcodePlanRoutes({ dataDir: dir.dir, fetchCatalog: async () => catalog, readOverview: async () => ({ ok: true, available: false, reason: 'official_zcode_not_detected' }) })
+    assert.deepEqual(routes.map(route => route.path), [ZCODE_PLAN_OVERVIEW_PATH, ZCODE_PLAN_MODELS_PATH])
+    const modelsRoute = routes[1]
+    assert.equal(modelsRoute.auth, 'required')
+    const emptyGet = makeResponse()
+    await modelsRoute.handler(request('GET'), emptyGet)
+    assert.equal(emptyGet.status, 200)
+    assert.deepEqual(JSON.parse(emptyGet.text), { ok: true, catalog, selectedModels: [] })
+
+    const wrongType = makeResponse()
+    await modelsRoute.handler(request('POST', { models: ['GLM-5.4'] }, 'text/plain'), wrongType)
+    assert.equal(wrongType.status, 415)
+    const malformed = makeResponse()
+    await modelsRoute.handler(request('POST', { models: ['GLM-5.4', 42] }), malformed)
+    assert.equal(malformed.status, 400)
+    const saved = makeResponse()
+    await modelsRoute.handler(request('POST', { models: ['GLM-5.4', 'GLM-5.3'] }), saved)
+    assert.equal(saved.status, 200)
+    assert.deepEqual(JSON.parse(saved.text), { ok: true, selectedModels: ['GLM-5.4', 'GLM-5.3'] })
+    assert.deepEqual(await readZcodePlanSelection({ dataDir: dir.dir }), ['GLM-5.4', 'GLM-5.3'])
+
+    const getAfterSave = makeResponse()
+    await modelsRoute.handler(request('GET'), getAfterSave)
+    assert.deepEqual(JSON.parse(getAfterSave.text).selectedModels, ['GLM-5.4', 'GLM-5.3'])
+    const failing = makeZcodePlanRoutes({ dataDir: dir.dir, fetchCatalog: async () => { throw new Error('offline catalogue') } })[1]
+    const degraded = makeResponse()
+    await failing.handler(request('GET'), degraded)
+    assert.equal(degraded.status, 200)
+    const body = JSON.parse(degraded.text)
+    assert.equal(body.ok, true)
+    assert.equal(body.catalog.ok, false)
+    assert.match(body.catalog.error, /offline catalogue/)
+    assert.deepEqual(body.selectedModels, ['GLM-5.4', 'GLM-5.3'])
+    const wrongMethod = makeResponse()
+    await modelsRoute.handler(request('DELETE'), wrongMethod)
+    assert.equal(wrongMethod.status, 405)
+  } finally {
+    dir.cleanup()
+  }
 })

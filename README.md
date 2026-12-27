@@ -8,11 +8,11 @@
 
 | 能力 | AutoClaw | ZCode Plan | ZCode Start Plan |
 | --- | --- | --- | --- |
-| 接入对象 | 本机 Windows AutoClaw 桌面端已登录账号及积分 | 官方 ZCode 桌面端/CLI 的**付费 Coding Plan** 本机状态（当前只读） | `zcode.z.ai` **官方赠送额度**的多账号池 |
+| 接入对象 | 本机 Windows AutoClaw 桌面端已登录账号及积分 | 官方 ZCode 桌面端/CLI 的**付费 Coding Plan** 本机状态、已登录账号池中的付费账号实时额度与付费模型候选（当前仅只读归类与选择保存） | `zcode.z.ai` **官方赠送额度**的多账号池 |
 | 模型供应商 ID | `autoclaw` | 当前不注册付费模型供应商 | `zcode-start-plan` |
-| 账号与凭据 | 只读扫描本机桌面端登录态（DPAPI + AES-GCM 解密后仅在内存使用）；也支持面板内手机/微信登录与多账号切换，面板账号令牌保存在插件自有会话文件，不写回 AutoClaw 文件 | 只读官方 `coding-plan-cache.json` 的可用性标志；**不解密、不读取或返回凭据，不加入 Start Plan 账号池** | 插件自己的账号存储；支持面板内设备登录、领取额度、按到期时间或手动选号 |
-| 主要界面 | 设置 → 模型中的连接卡、会话内积分徽章或下方 dock、模型测速 | 独立只读状态页：BigModel Coding Plan（智谱）与 Z.AI Coding Plan（国际站）的官方可用性、原因和缓存更新时间；不显示为已接入模型 | 账号池面板（每账号 5 小时/每周实时额度、重置时间与主动重置只读状态、Start Plan 资格预览与实际用量/到期、赠送活动领取与余额桶）、左侧栏入口、每账号模型栏位与统一选号 |
-| 工具与管理接口 | `autoclaw_manage` 工具；由宿主 WebServer 做会话认证的 `/api/autoclaw/*` 管理接口 | 宿主鉴权的 GET `/api/zcode-plan/overview` 只读接口 | 账号池状态工具；可选本地 OpenAI 兼容端点与推理端点 |
+| 账号与凭据 | 只读扫描本机桌面端登录态（DPAPI + AES-GCM 解密后仅在内存使用）；也支持面板内手机/微信登录与多账号切换，面板账号令牌保存在插件自有会话文件，不写回 AutoClaw 文件 | 只读官方 `coding-plan-cache.json` 的可用性标志；通过额度接口归类已有账号池中的付费账号，**不读取或返回任何登录凭据，不把付费账号当作赠送额度展示**；付费账号凭据仍保存在原账号池 | 插件自己的账号存储；支持面板内设备登录、领取额度、按到期时间或手动选号；加载时隐藏经 ZCode Plan 接口归类为付费的账号 |
+| 主要界面 | 设置 → 模型中的连接卡、会话内积分徽章或下方 dock、模型测速 | 独立页：BigModel Coding Plan（智谱）与 Z.AI Coding Plan（国际站）官方可用性、付费账号实时 5 小时/每周额度、官方公开付费模型候选勾选与本地保存；**尚未接入 DSH 模型供应商/推理** | 账号池面板（每账号 5 小时/每周实时额度、重置时间与主动重置只读状态、Start Plan 资格预览与实际用量/到期、赠送活动领取与余额桶）、左侧栏入口、每账号模型栏位与统一选号 |
+| 工具与管理接口 | `autoclaw_manage` 工具；由宿主 WebServer 做会话认证的 `/api/autoclaw/*` 管理接口 | 宿主鉴权的 GET `/api/zcode-plan/overview`、`/api/zcode-plan/models`（读取候选/保存选择）、`/api/zcode-plan/accounts` 只读归类接口 | 账号池状态工具；可选本地 OpenAI 兼容端点与推理端点；`/api/zcode-start-plan/paid-accounts` 只读接口供面板排除付费账号 |
 | 上游快照 | `0.2.0`（MIT） | 本项目新增只读整合层 | `1.0.13`（GPL-3.0-or-later） |
 
 两套上游的详细能力说明保留在 [vendor/autoclaw/README.md](vendor/autoclaw/README.md) 与 [vendor/zcode-startplan/README.md](vendor/zcode-startplan/README.md)。本仓库的整合入口是 [index.js](index.js) 和生成的 [client.js](client.js)。
@@ -21,12 +21,13 @@
 
 当前环境实际做过以下验证（详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)）：
 
-- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **38/38 通过**（含三页签、ZCode Plan 只读缓存投影/鉴权/清理，以及既有统一设置、认证、懒加载、续期与签到回归）。
-- `npm run test:upstream:zcode`：ZCode 上游离线回归 **374/374 通过**（含实时额度、主动重置、Start Plan 预览与实际用量/到期用例）。
+- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **44/44 通过**（含三页签、ZCode Plan 缓存/付费模型候选选择、付费账号归类与 Start Plan 排除，以及既有统一设置、认证、懒加载、续期与签到回归）。
+- `npm run test:upstream:zcode`：ZCode 上游离线回归 **376/376 通过**（含实时额度、主动重置、Start Plan 预览与实际用量/到期、付费账号归类用例）。
 - DSH `0.3.0` 图片请求目标契约回归：AutoClaw 与 ZCode 的图片适配器/附件解析 **101/101 通过**，使用 `maxImageBytes` 与 `imageTargetBytes`（不再发送旧 `maxBytes`）。
 - 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
 - 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
-- `npm pack` 已生成 `dsh-connect-suite-1.4.0.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
+- `npm pack` 已生成 `dsh-connect-suite-1.5.0.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
+- 真实本机只读探测：`/api/zcode-start-plan/paid-accounts` 正确识别 1 个 BigModel 付费账号并返回其 5 小时/每周额度，响应未泄露凭据；官方公开目录实际返回 5 个付费候选模型。
 
 **未在本机完成的验证：**没有在正在运行的桌面 DSH 窗口里完成全部交互式 UI 点击、真实 AutoClaw/ZCode 登录、真实推理请求或付费测速；当前提取出来的 DSH 副本缺少 Windows 原生绑定，无法完成真实交互式启动。因此请把首次真实安装视为需要你确认的集成验收步骤。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
@@ -52,10 +53,10 @@ dsh plugin --profile <你的profile> add github:Jchase0126/dsh-connect-suite
 
 **B. 从 Release 的 `.tgz` 安装（适合桌面 GUI）**
 
-从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.4.0.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
+从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.5.0.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
 
 ```bash
-dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.4.0.tgz
+dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.5.0.tgz
 ```
 
 **C. 从源码目录安装（推荐给后续迭代）**
@@ -91,7 +92,9 @@ dsh plugin --profile <你的profile> add .
 
 1. 打开“设置 → Zcodivity → ZCode Plan”。本页只读当前 Windows 用户官方 ZCode 桌面端/CLI 已写入的 `~/.zcode/v2/coding-plan-cache.json`（也支持官方 `ZCODE_DATA_BASE_DIR` 数据目录），显示 **BigModel Coding Plan（智谱）** 与 **Z.AI Coding Plan（国际站）** 的官方可用性标志和原因、缓存更新时间。
 2. 这是**官方付费 Coding Plan**，不是 Start Plan 的赠送额度；不读取或解密 `credentials.json`，不显示令牌、密文或本机路径，不参与 Start Plan 的免费账号池、领取或统一选号，也不会把付费套餐余额汇总进 Start Plan 的剩余额度。
-3. **当前范围是只读状态展示，不是付费套餐代理。** 本版本不新增付费 Plan 的模型供应商、浏览器登录或推理代理；若要在 DSH 中使用该付费套餐，需要后续接入官方 ZCode 的合法客户端/CLI 桥接，并自行确认官方条款与账号权益。本页的“官方状态缓存尚未包含此套餐”也不等于真实未订阅，只是缓存没有给出结论。
+3. 页面同时从当前账号池的额度响应归类付费账号：带 `CREDIT_LIMIT` 的 5 小时/每周窗口归入本页并从 ZCode Start Plan 的显示中排除；归类失败或类型未知的账号保守留在 Start Plan。该归类只是只读额度判断，不修改账号凭据或池归属。
+4. 点击“拉取可用模型”读取官方公开客户端配置中的付费 Coding Plan 模型候选，可勾选并保存到插件自己的 `~/.dsh/zcode-start-plan/zcode-plan-selection.json`；不会改动 Start Plan 的免费模型选择。候选是否在具体账号生效仍受官方权益与缓存约束。
+5. **当前范围仍不是付费套餐代理。** 本版本不注册付费模型供应商，不把已保存候选注入 DSH 模型选择器，也不发起付费模型推理。若要在 DSH 中实际调用该付费套餐，需要后续接入官方 ZCode 的合法客户端/CLI 桥接，并自行确认官方条款与账号权益。本页的“官方状态缓存尚未包含此套餐”也不等于真实未订阅，只是缓存没有给出结论。
 
 ### ZCode Start Plan（官方赠送额度）
 

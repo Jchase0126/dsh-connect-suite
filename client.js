@@ -4112,6 +4112,21 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         try {
           const summary = await api('/summary')
+          /**
+           * 付费 Coding Plan 账号不再混入 Start Plan（赠送额度）列表。
+           * 分类接口不可用或查询失败时保持原列表，避免旧宿主/上游故障让账号消失。
+           */
+          try {
+            const planAccounts = await api('/paid-accounts')
+            if (planAccounts?.ok === true && Array.isArray(planAccounts.accounts) && Array.isArray(summary?.accounts)) {
+              const paidIds = new Set(planAccounts.accounts.map((item) => item?.id).filter((id) => typeof id === 'string'))
+              summary.accounts = summary.accounts.filter((item) => !paidIds.has(item?.id))
+              summary.enabledCount = summary.accounts.filter((item) => item?.enabled).length
+              summary.hiddenPaidCount = paidIds.size
+            }
+          } catch {
+            /** 兼容上游/独立版：没有分类接口时保持原有行为。 */
+          }
           /** 局域网开关不在 summary 的旧字段里，单独合并，避免拨盘被刷回关闭。 */
           try {
             const live = await api('/openai-gateway')
@@ -4690,6 +4705,21 @@ window.__ModuleLoader__.load({
         .dcs-plan-button:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary); }
         .dcs-plan-button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
         .dcs-plan-button:disabled { opacity: 0.55; cursor: default; }
+        .dcs-plan-section { margin-top: 16px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+        .dcs-plan-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .dcs-plan-section-title { margin: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+        .dcs-plan-section-hint { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+        .dcs-plan-models { display: grid; gap: 8px; margin-top: 10px; }
+        .dcs-plan-model { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-alias-bg-layer-2); cursor: pointer; }
+        .dcs-plan-model:focus-within { border-color: var(--dsw-alias-brand-primary); }
+        .dcs-plan-model-label { display: flex; align-items: center; gap: 9px; min-width: 0; font-weight: 600; color: var(--dsw-alias-label-primary); }
+        .dcs-plan-model-label input { accent-color: var(--dsw-alias-brand-primary); width: 15px; height: 15px; margin: 0; }
+        .dcs-plan-model-meta { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
+        .dcs-plan-model-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+        .dcs-plan-notice { margin-top: 10px; padding: 9px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }
+        .dcs-plan-account { display: grid; gap: 6px; padding: 11px 13px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
+        .dcs-plan-account-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .dcs-plan-account-limits { display: flex; gap: 8px 14px; flex-wrap: wrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
         /* AutoClaw owns its inner page's spacing; the shell owns the outer gutter. */
         .dcs-view > .ac-page { width: 100%; max-width: none; margin: 0; padding: 0; }
         @media (max-width: 760px) {
@@ -4720,15 +4750,85 @@ window.__ModuleLoader__.load({
         return body
       }
 
+      async function fetchPlanModels() {
+        let response
+        try {
+          response = await fetch('/api/zcode-plan/models', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+        } catch {
+          throw new Error('无法连接本机 DSH 服务读取 ZCode Plan 模型目录，请确认插件已重新加载。')
+        }
+        let body = null
+        try { body = await response.json() } catch { /* handled below */ }
+        if (!response.ok || !body || body.ok !== true) {
+          const reason = body && typeof body.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${response.status}`
+          throw new Error(`读取 ZCode Plan 模型目录失败：${reason}`)
+        }
+        return body
+      }
+
+      async function fetchPlanAccounts() {
+        let response
+        try {
+          response = await fetch('/api/zcode-start-plan/paid-accounts', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+        } catch {
+          throw new Error('无法连接本机 DSH 服务读取付费套餐账号，请确认插件已重新加载。')
+        }
+        let body = null
+        try { body = await response.json() } catch { /* handled below */ }
+        if (!response.ok || !body || body.ok !== true) {
+          const reason = body && typeof body.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${response.status}`
+          throw new Error(`读取付费套餐账号失败：${reason}`)
+        }
+        return body
+      }
+
+      async function savePlanModels(models) {
+        let response
+        try {
+          response = await fetch('/api/zcode-plan/models', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { accept: 'application/json', 'content-type': 'application/json' },
+            body: JSON.stringify({ models }),
+          })
+        } catch {
+          throw new Error('无法连接本机 DSH 服务保存模型选择，请确认插件已重新加载。')
+        }
+        let body = null
+        try { body = await response.json() } catch { /* handled below */ }
+        if (!response.ok || !body || body.ok !== true) {
+          const reason = body && typeof body.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${response.status}`
+          throw new Error(`保存 ZCode Plan 模型选择失败：${reason}`)
+        }
+        return body
+      }
+
       function formatPlanTime(ms) {
         if (!Number.isFinite(ms) || ms <= 0) return '未知时间'
         try { return new Date(ms).toLocaleString('zh-CN', { hour12: false }) } catch { return new Date(ms).toISOString() }
       }
 
+      function formatPlanLimit(limit) {
+        if (!limit || typeof limit !== 'object') return ''
+        const window = Number(limit.unit) === 3 ? '5 小时' : Number(limit.unit) === 6 ? '每周' : '额度'
+        const remaining = Number.isFinite(Number(limit.remaining)) ? Number(limit.remaining) : null
+        const used = Number.isFinite(Number(limit.currentValue)) ? Number(limit.currentValue) : null
+        const percent = Number.isFinite(Number(limit.remainingPercent)) ? `${Math.round(Number(limit.remainingPercent))}%` : null
+        const amount = remaining !== null ? `剩余 ${remaining}${limit.usage != null ? ` / ${limit.usage}` : ''}` : '额度'
+        return `${window}：${amount}${percent ? `（${percent}）` : ''}${used !== null ? `，已用 ${used}` : ''}${Number.isFinite(Number(limit.nextResetTime)) && Number(limit.nextResetTime) > 0 ? `，重置 ${formatPlanTime(Number(limit.nextResetTime))}` : ''}`
+      }
+
       /** Pure state view so loading/empty/error/readback can be rendered and tested directly. */
       function ZcodePlanContent(props) {
         const { overview, loading, error, onRefresh } = props
-        const providers = overview && Array.isArray(overview.providers) ? overview.providers : []
+        const catalog = props.catalog && typeof props.catalog === 'object' ? props.catalog : null
+        const selectedModels = Array.isArray(props.selectedModels) ? props.selectedModels : []
+        const savedModels = Array.isArray(props.savedModels) ? props.savedModels : []
+        const saving = props.saving === true
+        const dirty = selectedModels.length !== savedModels.length || selectedModels.some(id => !savedModels.includes(id))
+        const models = catalog && catalog.ok === true && Array.isArray(catalog.models) ? catalog.models : []
+        const providers = overview && overview.available === true ? (Array.isArray(overview.providers) ? overview.providers : []) : []
+        const accounts = props.accounts && props.accounts.ok === true && Array.isArray(props.accounts.accounts) ? props.accounts.accounts : []
         return h('section', { className: 'dcs-plan-page', 'data-zcode-plan': 'paid' },
           h('div', { className: 'dcs-plan-card' },
             h('div', { className: 'dcs-plan-head' },
@@ -4739,6 +4839,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dcs-plan-badge' }, '付费套餐')
             ),
             error ? h('div', { className: 'dcs-plan-error', role: 'alert' }, error) : null,
+            props.notice ? h('div', { className: 'dcs-plan-notice', role: 'status' }, props.notice) : null,
             loading === true
               ? h('div', { className: 'dcs-plan-empty', 'data-zcode-plan-state': 'loading' }, '正在读取本机官方 ZCode 的付费套餐状态…')
               : overview
@@ -4761,15 +4862,71 @@ window.__ModuleLoader__.load({
                     )
                   : h('div', { className: 'dcs-plan-empty', 'data-zcode-plan-state': 'unavailable' }, overview.message || '暂未检测到本机官方 ZCode 的付费套餐状态。')
                 : null,
+            h('div', { className: 'dcs-plan-section', 'data-zcode-plan-accounts': 'paid' },
+              h('div', { className: 'dcs-plan-section-head' },
+                h('h4', { className: 'dcs-plan-section-title' }, '付费 Coding Plan 账号'),
+                h('span', { className: 'dcs-plan-section-hint' }, accounts.length > 0 ? `已归入 ${accounts.length} 个付费账号（不再显示于 ZCode Start Plan）` : '未检测到付费套餐账号')
+              ),
+              loading === true
+                ? h('div', { className: 'dcs-plan-empty' }, '正在按实时额度识别付费套餐账号…')
+                : accounts.length > 0
+                  ? h('div', { className: 'dcs-plan-list' },
+                      accounts.map(account => h('div', { key: account.id, className: 'dcs-plan-account', 'data-plan-account': account.id },
+                        h('div', { className: 'dcs-plan-account-head' },
+                          h('span', { className: 'dcs-plan-name' }, account.nickname || account.id),
+                          h('span', { className: 'dcs-plan-reason' }, `${account.channel === 'zai' ? 'Z.AI' : 'BigModel'} · ${account.enabled === false ? '已停用' : '已启用'}`)
+                        ),
+                        h('div', { className: 'dcs-plan-account-limits' },
+                          ...(Array.isArray(account.limits) ? account.limits : []).map((limit, index) => h('span', { key: index }, formatPlanLimit(limit)))
+                        )
+                      ))
+                    )
+                  : h('div', { className: 'dcs-plan-empty', 'data-zcode-plan-accounts-state': 'empty' },
+                      props.accountsError ? `读取付费账号失败：${props.accountsError}` : '没有账号返回付费 Coding Plan 额度（CREDIT_LIMIT）；查询失败的账号会保守留在 Start Plan。')
+            ),
+            h('div', { className: 'dcs-plan-section', 'data-zcode-plan-models': 'paid' },
+              h('div', { className: 'dcs-plan-section-head' },
+                h('h4', { className: 'dcs-plan-section-title' }, '付费套餐可选模型'),
+                h('span', { className: 'dcs-plan-section-hint' }, catalog && catalog.ok === true ? `官方目录 revision ${catalog.revision ?? '未知'} · 已选 ${selectedModels.length} 个` : '等待读取官方目录')
+              ),
+              loading === true
+                ? h('div', { className: 'dcs-plan-empty', 'data-zcode-plan-models-state': 'loading' }, '正在从官方公开目录拉取付费套餐模型…')
+                : catalog && catalog.ok === true
+                  ? models.length > 0
+                    ? h('div', { className: 'dcs-plan-models' },
+                        models.map(model => h('label', { key: model.id, className: 'dcs-plan-model', 'data-plan-model': model.id },
+                          h('span', { className: 'dcs-plan-model-label' },
+                            h('input', {
+                              type: 'checkbox',
+                              checked: selectedModels.includes(model.id),
+                              disabled: saving,
+                              onChange: () => { if (typeof props.onToggleModel === 'function') props.onToggleModel(model.id) },
+                            }),
+                            model.name || model.id
+                          ),
+                          h('span', { className: 'dcs-plan-model-meta' }, Array.isArray(model.providers) ? model.providers.map(item => item.provider === 'zai' ? 'Z.AI' : 'BigModel').join(' / ') : '')
+                        ))
+                      )
+                    : h('div', { className: 'dcs-plan-empty' }, '官方目录没有返回付费套餐模型。')
+                  : h('div', { className: 'dcs-plan-empty', 'data-zcode-plan-models-state': 'error' }, catalog && catalog.error ? `模型目录读取失败：${catalog.error}` : '暂未读取官方模型目录。'),
+              h('div', { className: 'dcs-plan-model-actions' },
+                h('button', {
+                  type: 'button', className: 'dcs-plan-button', disabled: saving || loading === true || catalog?.ok !== true || !dirty,
+                  onClick: props.onSaveModels,
+                }, saving ? '保存中…' : '保存已选模型'),
+                dirty ? h('span', { className: 'dcs-plan-section-hint' }, '选择已修改，尚未保存') : null
+              ),
+              catalog && catalog.ok === true ? h('div', { className: 'dcs-plan-meta' }, `${catalog.source || '官方公开客户端模型目录'} · 读取于 ${formatPlanTime(catalog.fetchedAt)}`) : null
+            ),
             h('div', { className: 'dcs-plan-meta' },
               overview && overview.available === true
-                ? `官方状态缓存更新于 ${formatPlanTime(overview.cacheUpdatedAt)} · 本页只读，不读取、不解密、不复制官方登录凭据。`
+                ? `官方状态缓存更新于 ${formatPlanTime(overview.cacheUpdatedAt)} · 本页不读取、不解密、不复制官方登录凭据。`
                 : '本页不读取、不解密、不复制官方登录凭据。'
             ),
             h('div', { className: 'dcs-plan-note' },
               h('strong', null, '与 ZCode Start Plan 的区别'),
               h('p', null, 'ZCode Plan 是官方付费 Coding Plan；ZCode Start Plan 是官方赠送额度，继续使用独立的 Start Plan 账号池、体验套餐领取和免费选号。'),
-              h('p', null, '此页只读报告官方 ZCode 已写入本机的付费套餐可用状态，不会把付费套餐混入 Start Plan 账号池，也不会自动领取或消耗任何额度。要在 DSH 中调用付费套餐，请使用官方 ZCode 客户端或独立的桥接方案。')
+              h('p', null, '本页不会把付费套餐混入 Start Plan 账号池，也不会自动领取或消耗任何额度。模型选择会独立保存；从官方公开目录拉取的模型是候选列表，不代表账号实时权益，也不能证明本插件已经接入付费模型推理。当前付费账号仅从 Start Plan 列表归入本页展示；要在 DSH 中实际调用付费套餐，仍请使用官方 ZCode 客户端或独立的桥接方案。')
             ),
             h('div', { className: 'dcs-plan-actions' },
               h('button', { type: 'button', className: 'dcs-plan-button', disabled: loading === true, onClick: onRefresh }, loading === true ? '读取中…' : '重新读取')
@@ -4780,21 +4937,56 @@ window.__ModuleLoader__.load({
 
       function ZcodePlanPanel() {
         const [revision, setRevision] = React.useState(0)
-        const [state, setState] = React.useState({ loading: true, overview: null, error: null })
+        const [state, setState] = React.useState({ loading: true, overview: null, catalog: null, accounts: null, accountsError: null, selectedModels: [], savedModels: [], error: null, notice: null, saving: false })
         React.useEffect(() => {
           let active = true
-          setState(previous => ({ ...previous, loading: true, error: null }))
-          fetchPlanOverview().then(overview => {
-            if (active) setState({ loading: false, overview, error: null })
-          }, failure => {
-            if (active) setState({ loading: false, overview: null, error: failure instanceof Error ? failure.message : String(failure) })
+          setState(previous => ({ ...previous, loading: true, error: null, notice: null }))
+          Promise.allSettled([fetchPlanOverview(), fetchPlanModels(), fetchPlanAccounts()]).then(([overviewResult, modelResult, accountsResult]) => {
+            if (!active) return
+            if (overviewResult.status === 'rejected') {
+              const failure = overviewResult.reason
+              setState({ loading: false, overview: null, catalog: null, accounts: null, accountsError: null, selectedModels: [], savedModels: [], error: failure instanceof Error ? failure.message : String(failure), notice: null, saving: false })
+              return
+            }
+            const overview = overviewResult.value
+            const modelPayload = modelResult.status === 'fulfilled' ? modelResult.value : null
+            const catalog = modelPayload ? modelPayload.catalog : { ok: false, error: modelResult.status === 'rejected' ? (modelResult.reason instanceof Error ? modelResult.reason.message : String(modelResult.reason)) : '读取模型目录失败', models: [] }
+            const selectedModels = modelPayload && Array.isArray(modelPayload.selectedModels) ? modelPayload.selectedModels : []
+            const accounts = accountsResult.status === 'fulfilled' ? accountsResult.value : null
+            const accountsError = accountsResult.status === 'rejected' ? (accountsResult.reason instanceof Error ? accountsResult.reason.message : String(accountsResult.reason)) : null
+            setState({ loading: false, overview, catalog, accounts, accountsError, selectedModels, savedModels: selectedModels, error: null, notice: null, saving: false })
           })
           return () => { active = false }
         }, [revision])
+        const toggleModel = id => {
+          setState(previous => {
+            const selected = previous.selectedModels.includes(id) ? previous.selectedModels.filter(item => item !== id) : [...previous.selectedModels, id]
+            return { ...previous, selectedModels: selected, notice: null, error: null }
+          })
+        }
+        const persistModels = async () => {
+          setState(previous => ({ ...previous, saving: true, error: null, notice: null }))
+          try {
+            const result = await savePlanModels(state.selectedModels)
+            const saved = Array.isArray(result.selectedModels) ? result.selectedModels : state.selectedModels
+            setState(previous => ({ ...previous, saving: false, selectedModels: saved, savedModels: saved, notice: `已保存 ${saved.length} 个 ZCode Plan 模型选择。` }))
+          } catch (failure) {
+            setState(previous => ({ ...previous, saving: false, error: failure instanceof Error ? failure.message : String(failure) }))
+          }
+        }
         return h(ZcodePlanContent, {
           overview: state.overview,
+          catalog: state.catalog,
+          accounts: state.accounts,
+          accountsError: state.accountsError,
+          selectedModels: state.selectedModels,
+          savedModels: state.savedModels,
           loading: state.loading,
           error: state.error,
+          notice: state.notice,
+          saving: state.saving,
+          onToggleModel: toggleModel,
+          onSaveModels: persistModels,
           onRefresh: () => setRevision(value => value + 1),
         })
       }

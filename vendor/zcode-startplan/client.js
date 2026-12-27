@@ -2546,6 +2546,21 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         try {
           const summary = await api('/summary')
+          /**
+           * 付费 Coding Plan 账号不再混入 Start Plan（赠送额度）列表。
+           * 分类接口不可用或查询失败时保持原列表，避免旧宿主/上游故障让账号消失。
+           */
+          try {
+            const planAccounts = await api('/paid-accounts')
+            if (planAccounts?.ok === true && Array.isArray(planAccounts.accounts) && Array.isArray(summary?.accounts)) {
+              const paidIds = new Set(planAccounts.accounts.map((item) => item?.id).filter((id) => typeof id === 'string'))
+              summary.accounts = summary.accounts.filter((item) => !paidIds.has(item?.id))
+              summary.enabledCount = summary.accounts.filter((item) => item?.enabled).length
+              summary.hiddenPaidCount = paidIds.size
+            }
+          } catch {
+            /** 兼容上游/独立版：没有分类接口时保持原有行为。 */
+          }
           /** 局域网开关不在 summary 的旧字段里，单独合并，避免拨盘被刷回关闭。 */
           try {
             const live = await api('/openai-gateway')

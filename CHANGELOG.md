@@ -2,6 +2,24 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.0] — 2026-12-27
+
+### 新功能与修复
+
+- **付费账号不再混入 Start Plan**：新增只读 `GET /api/zcode-start-plan/paid-accounts`，根据实时额度中的 `CREDIT_LIMIT` 5 小时/每周窗口识别付费 Coding Plan 账号；响应脱敏，不回传任何登录凭据。Start Plan 面板加载时排除已识别的付费账号；查询失败或类型不明确的账号保守保留在 Start Plan，不会静默消失。账号登录凭据仍保存在原来的本机账号池中。
+- **ZCode Plan 显示付费账号及实时额度**：独立页新增“付费 Coding Plan 账号”区块，显示账号昵称、渠道、启用状态及 5 小时/每周剩余额度、已用量和可用的重置时间。
+- **付费模型候选与选择持久化**：从官方公开客户端配置中投影 BigModel/Z.AI 的付费 Coding Plan 模型目录，ZCode Plan 页面支持勾选候选模型并单独保存到 `~/.dsh/zcode-start-plan/zcode-plan-selection.json`；不修改 Start Plan 的免费模型选择。
+
+### 重要边界
+
+- **本版本仍未把付费模型接入 DSH 推理或模型选择器。** 账号已归入 ZCode Plan 页，模型候选选择已保存，但 DSH 中实际调用付费 Coding Plan 仍需要官方 ZCode 客户端、官方 CLI 或合规的桥接；不会把未接通的模型伪装成可用供应商。实际模型权益、API Key 复制接口与推理路由留待后续迭代。
+
+### 验证
+
+- `npm run check`、`npm run build:client` 通过。
+- `npm run verify`：**44/44 通过**；`npm run test:upstream:zcode`：**376/376 通过**。
+- 本机真实账号只读验证 `/api/zcode-start-plan/paid-accounts`：识别 1 个 BigModel 付费账号（5 小时剩余 2000/2000，周剩余 7859/10000），响应不含登录凭据；公开模型目录拉取到 5 个候选。
+
 ## [1.4.0] — 2026-12-27
 
 ### 新功能

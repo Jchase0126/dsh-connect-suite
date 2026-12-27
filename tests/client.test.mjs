@@ -429,10 +429,107 @@ test('ZCode Plan view is distinct from Start Plan and renders paid-plan states, 
   assert.match(unavailable.filter(node => typeof node === 'string').join(''), /请先安装并登录官方 ZCode/)
   const failed = flatten(mod.settings.ZcodePlanContent({ loading: false, overview: null, error: '读取失败：网络不可用', onRefresh() {} }))
   assert.equal(failed.some(node => node.props && node.props.role === 'alert'), true)
-  const retry = flatten(mod.settings.ZcodePlanContent({ loading: false, overview: null, error: '读取失败', onRefresh() {} })).find(node => node.type === 'button')
+  const retry = flatten(mod.settings.ZcodePlanContent({ loading: false, overview: null, error: '读取失败', onRefresh() {} })).find(node => node.type === 'button' && Array.isArray(node.children) && node.children.includes('重新读取'))
   assert.equal(typeof retry.props.onClick, 'function')
   assert.equal(typeof mod.settings.ZcodePlanPanel, 'function')
   assert.equal(typeof mod.settings.ZcodePlanPanel({}).type, 'function')
+})
+
+test('ZCode Plan renders official paid model choices, toggles selection and exposes save feedback', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  assert.match(source, /fetchPlanModels/)
+  assert.match(source, /fetch\('\/api\/zcode-plan\/models'/)
+  assert.match(source, /method: 'POST'/)
+  const toggled = []
+  const props = {
+    loading: false,
+    overview: { ok: true, available: true, cacheUpdatedAt: 1_700_000_000_000, providers: [] },
+    catalog: {
+      ok: true, revision: 52, fetchedAt: 1_700_000_000_000,
+      source: '官方公开客户端模型目录（候选模型，不代表账号实时权益）',
+      models: [
+        { id: 'GLM-5.4', name: 'GLM-5.4', providers: [{ provider: 'bigmodel', modes: ['individual'] }, { provider: 'zai', modes: ['individual'] }] },
+        { id: 'GLM-5.3-Flash', name: 'GLM-5.3-Flash', providers: [{ provider: 'bigmodel', modes: ['individual'] }] },
+      ],
+    },
+    selectedModels: ['GLM-5.4'],
+    savedModels: ['GLM-5.4'],
+    onToggleModel(id) { toggled.push(id) },
+    onSaveModels() {},
+    onRefresh() {},
+  }
+  const flatten = tree => {
+    const out = []
+    const visit = node => {
+      if (Array.isArray(node)) { node.forEach(visit); return }
+      if (typeof node === 'string') { out.push(node); return }
+      if (node === null || node === undefined || typeof node !== 'object') return
+      out.push(node)
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(tree)
+    return out
+  }
+  const nodes = flatten(mod.settings.ZcodePlanContent(props))
+  const checkboxes = nodes.filter(node => node.type === 'input' && node.props.type === 'checkbox')
+  assert.equal(checkboxes.length, 2)
+  assert.equal(checkboxes[0].props.checked, true)
+  assert.equal(checkboxes[1].props.checked, false)
+  checkboxes[1].props.onChange()
+  assert.deepEqual(toggled, ['GLM-5.3-Flash'])
+  const text = nodes.filter(node => typeof node === 'string').join('')
+  assert.match(text, /付费套餐可选模型/)
+  assert.match(text, /GLM-5\.4/)
+  assert.match(text, /BigModel \/ Z\.AI/)
+  assert.match(text, /候选模型/)
+  const save = nodes.find(node => node.type === 'button' && Array.isArray(node.children) && node.children.includes('保存已选模型'))
+  assert.equal(save.props.disabled, true, 'unchanged selection cannot be saved twice')
+  const dirtyNodes = flatten(mod.settings.ZcodePlanContent({ ...props, selectedModels: ['GLM-5.4', 'GLM-5.3-Flash'] }))
+  const dirtySave = dirtyNodes.find(node => node.type === 'button' && Array.isArray(node.children) && node.children.includes('保存已选模型'))
+  assert.equal(dirtySave.props.disabled, false)
+  assert.match(dirtyNodes.filter(node => typeof node === 'string').join(''), /选择已修改，尚未保存/)
+  const noticeNodes = flatten(mod.settings.ZcodePlanContent({ ...props, notice: '已保存 1 个 ZCode Plan 模型选择。' }))
+  assert.equal(noticeNodes.some(node => node.props && node.props.role === 'status'), true)
+  const failedNodes = flatten(mod.settings.ZcodePlanContent({ ...props, catalog: { ok: false, error: 'offline catalogue', models: [] } }))
+  assert.match(failedNodes.filter(node => typeof node === 'string').join(''), /模型目录读取失败：offline catalogue/)
+})
+
+test('ZCode Plan renders paid account quota and Start Plan excludes accounts classified as paid', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  assert.match(source, /fetchPlanAccounts/)
+  assert.match(source, /fetch\('\/api\/zcode-start-plan\/paid-accounts'/)
+  const nodes = []
+  const visit = node => {
+    if (Array.isArray(node)) { node.forEach(visit); return }
+    if (typeof node === 'string') { nodes.push(node); return }
+    if (node === null || node === undefined || typeof node !== 'object') return
+    nodes.push(node)
+    if (Array.isArray(node.children)) node.children.forEach(visit)
+  }
+  visit(mod.settings.ZcodePlanContent({
+    loading: false,
+    overview: { ok: true, available: true, providers: [] },
+    accounts: {
+      ok: true,
+      accounts: [{
+        id: 'paid-1', nickname: '付费测试账号', channel: 'bigmodel', enabled: true,
+        limits: [
+          { type: 'CREDIT_LIMIT', unit: 3, number: 5, usage: 2000, currentValue: 0, remaining: 2000, remainingPercent: 100 },
+          { type: 'CREDIT_LIMIT', unit: 6, number: 1, usage: 10000, currentValue: 2140, remaining: 7859, remainingPercent: 79, nextResetTime: 1798641961983 },
+        ],
+      }],
+    },
+    onRefresh() {},
+  }))
+  const text = nodes.filter(node => typeof node === 'string').join('')
+  assert.match(text, /付费 Coding Plan 账号/)
+  assert.match(text, /已归入 1 个付费账号/)
+  assert.match(text, /付费测试账号/)
+  assert.match(text, /5 小时：剩余 2000 \/ 2000（100%）/)
+  assert.match(text, /每周：剩余 7859 \/ 10000（79%）/)
+  assert.equal(nodes.some(node => node.props && node.props['data-plan-account'] === 'paid-1'), true)
 })
 
 test('ZCode route badge registers when its optional services are available', () => {
