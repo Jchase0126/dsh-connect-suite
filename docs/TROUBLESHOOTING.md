@@ -20,7 +20,9 @@
 - **安装命令没有落到期望的 profile**：用 `dsh plugin --profile <你的profile> ...` 或 DSH GUI 插件页的“添加插件”确认装到了你实际启动的 profile。如果命令行里的 `dsh` 版本与桌面端不同，优先用你当前 DSH 窗口的插件管理界面。
 - **`dsh plugin add github:...` 失败**：确认仓库已公开、GitHub CLI/DSH 所在环境能访问网络；不必为此把任何 GitHub token 写入插件配置。也可以手动 `git clone` 后用本地目录或 Release tgz 安装。
 - **安装成功但没有生效**：DSH 要求重启宿主以重新加载 bundle。本地 `link:` 安装时，源码修改不会自动热重载 Host/Client 模块；重启后再试。确认根目录的 `client.js` 是最新生成物：`npm run check` 若报 stale，运行 `npm run build:client` 并重启。
-- **仍看到独立的 AutoClaw 与 ZCode Start Plan 设置项**：确认加载的是本仓库生成的 1.2.2 或更新版根 `client.js`（`npm run check`），并重启/刷新旧客户端；唯一设置入口显示为“Zcodivity”，两项作为内部页签存在，不再各自占用设置侧栏。
+- **仍看到独立的 AutoClaw 与 ZCode Start Plan 设置项**：确认加载的是本仓库生成的 1.2.2 或更新版根 `client.js`（`npm run check`），并重启/刷新旧客户端；唯一设置入口显示为“Zcodivity”，内部页签承载两边，不再各自占用设置侧栏。
+- **ZCode Plan 页显示未检测到状态或“官方状态缓存尚未包含此套餐”**：先在本机官方 ZCode 桌面端或 CLI 登录并打开一次套餐页面，让官方生成/更新 `coding-plan-cache.json`，然后重试。也可设置官方 `ZCODE_DATA_BASE_DIR` 让插件定位自定义数据目录。该页只读官方状态缓存，不解密凭据；“未知”不等于未订阅。
+- **ZCode Plan 显示可用但仍不能选择付费模型**：这是当前版本的已知边界。ZCode Plan 页只展示官方付费 Coding Plan 状态，不代理付费模型，也不会把付费套餐加入 Start Plan 免费账号池；付费模型需后续接入官方合法桥接。
 - **浏览器有旧缓存/旧 bundle**：先硬刷新；若刚升级整合包，在浏览器开发者工具的 Application/存储中清除本站点存储前请先备份重要数据。清理 localStorage 可能让上游面板的本地 UI 偏好（非账号池主体）复位。
 
 ## 配置校验失败/保存不了

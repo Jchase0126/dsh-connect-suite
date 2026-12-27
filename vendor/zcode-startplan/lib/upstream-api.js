@@ -524,11 +524,38 @@ function buildBalancePayload(data) {
   if (typeof data.displayMode === 'string' && data.displayMode === 'enterprise') {
     return { enterprise: true, buckets: [], remaining: 0, total: 0 }
   }
+  // ZCode Plan（官方付费 Coding Plan）与 ZCode Start Plan（赠送额度）是两套
+  // 独立产品。付费套餐的余额、未生效权益绝不能混进 Start Plan 账号池的额度
+  // 或模型可用性判断。没有套餐元数据的旧式余额原样保留以兼容旧接口。
+  const rawPlans = Array.isArray(data.plans) ? data.plans.filter(plan => typeof plan === 'object' && plan !== null) : []
+  const isStartPlan = plan => /start[-_ ]?plan|体验/i.test(`${plan.planId ?? plan.plan_id ?? ''} ${plan.name ?? ''}`)
+  const isPaidCodingPlan = plan => !isStartPlan(plan) && /coding[-_ ]?plan/i.test(`${plan.planId ?? plan.plan_id ?? ''} ${plan.name ?? ''}`)
+  const startLike = rawPlans.filter(isStartPlan)
+  // Once the response identifies a Start Plan (or an explicit paid Coding
+  // Plan), keep other plans out of the gift-quota totals as well. Legacy
+  // responses that only contain opaque plan ids/balances keep their old
+  // "aggregate all buckets" semantics.
+  const hasGiftPlanContext = startLike.length > 0
+  const startIds = new Set(startLike.flatMap(plan => [plan.planId, plan.plan_id, plan.userPlanId, plan.user_plan_id]).filter(Boolean))
+  const otherIds = new Set()
+  for (const plan of rawPlans) {
+    if (isStartPlan(plan)) continue
+    if (!hasGiftPlanContext && !isPaidCodingPlan(plan)) continue
+    for (const id of [plan.planId, plan.plan_id, plan.userPlanId, plan.user_plan_id]) {
+      if (typeof id === 'string' && id.length > 0 && !startIds.has(id)) otherIds.add(id)
+    }
+  }
+  const isOtherPlanBalance = item => {
+    const ids = [item.plan_id, item.user_plan_id].filter(id => typeof id === 'string' && id.length > 0)
+    return ids.length > 0 && ids.some(id => otherIds.has(id)) && !ids.some(id => startIds.has(id))
+  }
+  const rawBalances = Array.isArray(data.balances) ? data.balances : []
+  const visibleBalances = rawBalances.filter(item => typeof item === 'object' && item !== null && !isOtherPlanBalance(item))
   const buckets = []
-  for (const item of Array.isArray(data.balances) ? data.balances : []) {
-    if (typeof item !== 'object' || item === null) continue
+  for (const item of visibleBalances) {
     buckets.push({
       planId: typeof item.plan_id === 'string' ? item.plan_id : undefined,
+      userPlanId: typeof item.user_plan_id === 'string' ? item.user_plan_id : undefined,
       showName: typeof item.show_name === 'string' ? item.show_name : undefined,
       unitType: typeof item.unit_type === 'string' ? item.unit_type : undefined,
       totalUnits: num(item.total_units),
@@ -553,8 +580,8 @@ function buildBalancePayload(data) {
    */
   const serverNowMs = toEpochMs(num(data.server_time) ?? 0) || Date.now()
   const pending = []
-  for (const plan of Array.isArray(data.plans) ? data.plans : []) {
-    if (typeof plan !== 'object' || plan === null) continue
+  const giftPendingPlans = hasGiftPlanContext ? startLike : rawPlans.filter(plan => !isPaidCodingPlan(plan))
+  for (const plan of giftPendingPlans) {
     for (const item of Array.isArray(plan.entitlements) ? plan.entitlements : []) {
       if (typeof item !== 'object' || item === null) continue
       const effectiveAtMs = toEpochMs(num(item.effective_at) ?? 0)
@@ -578,8 +605,7 @@ function buildBalancePayload(data) {
    * 保留 plans 与 balances 的对应关系，供面板显示真实用量与到期时间。
    */
   const plans = []
-  for (const plan of Array.isArray(data.plans) ? data.plans : []) {
-    if (typeof plan !== 'object' || plan === null) continue
+  for (const plan of startLike) {
     const startsAt = toEpochMs(num(plan.starts_at) ?? 0)
     const endsAt = toEpochMs(num(plan.ends_at) ?? 0)
     plans.push({
@@ -605,10 +631,9 @@ function buildBalancePayload(data) {
         }),
     })
   }
-  const startLike = plans.filter(plan => /start[-_ ]?plan|体验/i.test(`${plan.planId ?? ''} ${plan.name ?? ''}`))
   // 这里是「Start Plan 实际用量」，不是所有付费订阅的汇总；没有匹配的
   // Start Plan 时宁可为空，也不能把其它套餐错误标成 Start Plan。
-  const shownPlans = startLike
+  const shownPlans = plans
   const planIds = new Set(shownPlans.flatMap(plan => [plan.planId, plan.userPlanId]).filter(Boolean))
   const planById = new Map()
   for (const plan of shownPlans) {
@@ -616,8 +641,7 @@ function buildBalancePayload(data) {
     if (plan.userPlanId) planById.set(plan.userPlanId, plan)
   }
   let planBalances = []
-  for (const item of Array.isArray(data.balances) ? data.balances : []) {
-    if (typeof item !== 'object' || item === null) continue
+  for (const item of visibleBalances) {
     const planId = typeof item.plan_id === 'string' ? item.plan_id : undefined
     const userPlanId = typeof item.user_plan_id === 'string' ? item.user_plan_id : undefined
     // 没有展示中的 Start Plan 时，其它套餐的余额桶同样不能混入。

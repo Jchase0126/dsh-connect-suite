@@ -16,7 +16,7 @@
 | 本地路径 | `vendor/autoclaw/` | `vendor/zcode-startplan/` |
 | 根 Host 导出登记 | `bundled.autoclaw` = 0.2.0 | `bundled.zcode` = 1.0.13 |
 
-根 `package.json` 的 `dsh.version` 是**整合包自身**版本（当前 `1.0.0`），不要把它和上游版本混在一起。`index.js` 的 `bundled` 常量是运行日志里的上游版本来源，升级上游时要同步更新并跑测试。
+根 `package.json` 的 `dsh.version` 是**整合包自身**版本（当前 `1.4.0`），不要把它和上游版本混在一起。`index.js` 的 `bundled` 常量是运行日志里的上游版本来源，升级上游时要同步更新并跑测试。
 
 快照原始位置来自本次合并工作区中的上游 git 工作树；版本号与仓库元数据取自它们的 `package.json`。根仓库不包含上游的 `.git` 历史。
 
@@ -35,9 +35,9 @@
 
 **未放入 vendor 的文件**：上游 VCS/仓库辅助文件（`.git/`、`.gitattributes`、`.gitignore`、`AGENTS.md`、`DESIGN.md`、`PRODUCT.md`、`package.json`、`package-lock.json`）。上游文档、locale、脚本、测试、图标、README、CHANGELOG 等均保留在 `vendor/autoclaw/` 供参考。上游 `README.md` 描述的是原版平铺安装与配置，合并后的行为以根 `README.md` 与 `docs/` 为准。
 
-### ZCode：上游源码原样保留
+### ZCode：基于上游快照的本地适配
 
-`vendor/zcode-startplan/` 的已有文件与上游快照内容一致（比较时忽略换行符差异；提交到本仓库时统一为 LF）。没有修改 ZCode 的业务代码、客户端或测试。
+`vendor/zcode-startplan/` 源自上表快照，但为整合与兼容性修复已修改部分 Host、客户端、测试与文档（实时额度/主动重置/Start Plan 实际用量与到期、官方赠额余额隔离、DSH 图片请求契约兼容等）。因此不能把 vendor 当作未经修改的原样副本；同步上游前请用 `git diff`/`git log -- vendor/zcode-startplan` 核对并保留本地修复。
 
 **未放入 vendor 的内容**：`.git/`、`.github/`、`.gitignore`、`package.json`，以及不参与插件运行的辅助文件 `e2e-image.mjs`、`zcode-cli-adapter/`。文档、`bin/cli.mjs`、locale、脚本、测试、图标、README、CHANGELOG、LICENSE、CONTRIBUTORS 原样保留。上游 `README.md` 中旧的安装、兼容矩阵与个别过时配置示例不代表本整合包；字段以 `src/config.js` 与 [docs/CONFIGURATION.md](docs/CONFIGURATION.md) 为准。
 
@@ -45,17 +45,17 @@
 
 以下由本整合项目维护，上游没有：
 
-- `index.js`、`src/config.js`、`src/volatile.js`。
+- `index.js`、`src/config.js`、`src/volatile.js`、`src/zcode-plan.js`、`src/client-shell.js`。
 - `scripts/build-client.mjs` 与生成的 `client.js`。生成器在构建时把两份 vendor 客户端工厂合并，并在**生成物中**改写包身份常量；`vendor/*/client.js` 文件自身保持上游原样。
 - `tests/*.test.mjs` 与 `tests/helpers.mjs`。
 - 根 `cordis.patch.yml`、`locale/`、`package.json`、`icon.svg`、根 `LICENSE`（取自 ZCode 的 GPLv3 全文）及所有根文档。
-- 升级总版本 `1.0.0`、peer 范围（`@deepseek-ai/dsh-llm ^0.3.0-rc.5`、`@deepseek-ai/cordis ^4.1.0`、`react ^18||^19`）与 DSH 元数据（fiber/bundle id `dsh-connect-suite` / `connect-suite`）。
+- 当前总版本 `1.4.0`、peer 范围（`@deepseek-ai/dsh-llm ^0.3.0-rc.5`、`@deepseek-ai/cordis ^4.1.0`、`react ^18||^19`）与 DSH 元数据（fiber/bundle id `dsh-connect-suite` / `connect-suite`）。
 
 ## 测试现状与已知差异
 
-根 `npm run verify` 只运行整合层测试：`tests/config.test.mjs`、`tests/volatile.test.mjs`、`tests/integration.test.mjs`、`tests/client.test.mjs`，共 18 项，全部通过。
+根 `npm run verify` 运行整合层测试：`tests/config.test.mjs`、`tests/volatile.test.mjs`、`tests/integration.test.mjs`、`tests/client.test.mjs`、`tests/zcode-plan.test.mjs`，当前 38 项全部通过（以每次发布时的 `docs/VERIFICATION.md` 记录为准）。
 
-- **ZCode 上游回归**：`npm run test:upstream:zcode` 调用上游同进程 runner，当前在本机 **346/346 通过**。其 `tests/support/resolve-profile-deps.mjs` 会从用户 profile 的 `desktop/node_modules` 解析 `@deepseek-ai/*` 宿主依赖；因此运行前需要本机已安装 DSH 桌面 profile。若换机器/CI 没有该 profile，这项上游测试可能因找不到宿主依赖失败，这属于测试环境缺失，不是 ZCode 业务逻辑改动。
+- **ZCode 上游回归**：`npm run test:upstream:zcode` 调用上游同进程 runner，当前在本机 **374/374 通过**。其 `tests/support/resolve-profile-deps.mjs` 会从用户 profile 的 `desktop/node_modules` 解析 `@deepseek-ai/*` 宿主依赖；因此运行前需要本机已安装 DSH 桌面 profile。若换机器/CI 没有该 profile，这项上游测试可能因找不到宿主依赖失败，这属于测试环境缺失，不是 ZCode 业务逻辑改动。
 - **AutoClaw 上游原始测试套件未作为根 npm 脚本发布**：直接对 vendor 运行上游原测试会有已知失败：
   - `vendor/autoclaw/tests/runtime.test.mjs` 从 `../index.js` 导入 `Config`，而整合后的 vendor index 已刻意移除该导出（见上）；该文件会因缺少命名导出报错。
   - 归因/请求头相关用例从源码目录解析不到可选的 `@deepseek-ai/dsh-llm` peer，期望的 DSH 归因 token 或错误分类不成立；在真实 DSH profile 里安装后由宿主提供该 peer，行为可能不同。

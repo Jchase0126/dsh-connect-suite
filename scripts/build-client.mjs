@@ -149,6 +149,7 @@ export function buildClient() {
   parts.push('      apply,')
   parts.push('      // Non-renderer contracts kept for tests/debugging.')
   parts.push('      modules: { autoclaw: __autoclaw, zcode: __zcode },')
+  parts.push('      settings: __suite,')
   parts.push('    }')
   parts.push('  },')
   parts.push('})')

@@ -16,6 +16,7 @@ import * as autoclawPlugin from './vendor/autoclaw/index.js'
 import * as zcodePlugin from './vendor/zcode-startplan/index.js'
 import { Config } from './src/config.js'
 import { isVolatile } from './src/volatile.js'
+import { makeZcodePlanRoutes } from './src/zcode-plan.js'
 
 export {
   Config,
@@ -134,6 +135,25 @@ export function apply(ctx, config) {
     if (zcodeCleanup) cleanups.push({ label: 'zcode', dispose: zcodeCleanup })
   } catch (error) {
     log.error('[connect-suite] ZCode failed to start (AutoClaw remains available):', error)
+  }
+
+  // --- ZCode Plan (paid Coding Plan) ---------------------------------------
+  // A third settings tab reports only the non-secret paid-plan availability
+  // already cached by the official ZCode client. It deliberately does not use
+  // the Start Plan account pool, claim flow, or official encrypted credentials.
+  // Registration is isolated so an older host without webServer still starts.
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['webServer'], webCtx => {
+        if (!webCtx || !webCtx.webServer || typeof webCtx.webServer.register !== 'function') return
+        for (const route of makeZcodePlanRoutes()) {
+          const undo = webCtx.webServer.register(route)
+          if (typeof undo === 'function') cleanups.push({ label: 'zcode-plan-route', dispose: undo })
+        }
+      })
+    } catch (error) {
+      log.warn('[connect-suite] ZCode Plan 只读路由注册失败（不影响 Start Plan）:', error)
+    }
   }
 
   log.info('[connect-suite] bundled AutoClaw 0.2.0 + ZCode Start Plan 1.0.13')

@@ -2,6 +2,23 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.4.0] — 2026-12-27
+
+### 新功能
+
+- **三个清晰区分的设置页签**：统一 Zcodivity 入口现在是 **AutoClaw / ZCode Plan / ZCode Start Plan**。新增的 **ZCode Plan** 专指官方付费 Coding Plan，只读展示官方 ZCode 桌面端/CLI 状态缓存中 **BigModel Coding Plan（智谱）** 与 **Z.AI Coding Plan（国际站）** 的可用性、不可用原因及缓存更新时间；不改动 AutoClaw 或 Start Plan 的账号池与模型调用。
+- **独立的只读 Host 路由**：新增 GET `/api/zcode-plan/overview`，沿用宿主 WebServer 的会话认证并使用独立 try/catch 注册/清理，路由失败不影响 Start Plan。读取 `coding-plan-cache.json` 有 512 KB 上限、只投影非敏感状态字段，不解密、不读取或返回官方凭据、密文或路径。
+
+### 修复与优化
+
+- **Start Plan 赠额不再混入付费套餐余额**：`buildBalancePayload` 现在按套餐身份隔离付费 Coding Plan 与 Start Plan；检测到 Start Plan 时赠额汇总只使用 Start Plan，存在显式付费 Coding Plan 而无赠送套餐时也不把付费套餐计进赠额总余额、待生效列表或“Start Plan 实际用量”。只有旧接口不提供可识别套餐类型时才保留全量汇总兼容，避免误伤历史响应。
+
+### 范围与验证
+
+- **当前 ZCode Plan 是只读状态页，不是付费模型代理**：本版本不读取官方加密凭据、不新增付费套餐模型供应商，也不把官方缓存显示为已接入模型。需要实际使用官方付费 Coding Plan 时，应另行迭代接入合规的官方客户端/CLI 桥接。
+- `npm run verify`：语法/生成物一致性通过，整合工程 **38/38 通过**；`npm run test:upstream:zcode`：**374/374 通过**。离线测试覆盖三页签、只读投影/鉴权/清理，以及赠额与付费套餐余额隔离。
+- 已用本机官方 ZCode 状态缓存做**只读**探测：BigModel Coding Plan（智谱）可用，Z.AI Coding Plan（国际站）未登录；不修改官方文件，也未验证付费套餐的实际推理请求。
+
 ## [1.3.2] — 2026-12-27
 
 ### 修复与优化

@@ -285,7 +285,7 @@ test('both client halves contribute to the merged page identity and dispose with
   assert.deepEqual(errors, [])
 })
 
-test('one settings entry keeps both panels alive while switching tabs lazily', () => {
+test('one settings entry keeps all three distinct views alive while switching tabs lazily', () => {
   const { make, render, errors } = loadBundle()
   const mod = make()
   const fake = createClientContext()
@@ -303,6 +303,7 @@ test('one settings entry keeps both panels alive while switching tabs lazily', (
     const out = []
     const visit = node => {
       if (Array.isArray(node)) { node.forEach(visit); return }
+      if (typeof node === 'string') { out.push(node); return }
       if (node === null || node === undefined || typeof node !== 'object') return
       out.push(node)
       if (Array.isArray(node.children)) node.children.forEach(visit)
@@ -316,14 +317,16 @@ test('one settings entry keeps both panels alive while switching tabs lazily', (
   const initial = flatten(render(shell, props))
   assert.equal(initial.some(node => node.props && node.props['data-connect-suite'] === 'settings'), true)
   const initialTabs = tabsOf(initial)
-  assert.equal(initialTabs.length, 2)
-  assert.deepEqual(initialTabs.map(tab => tab.children.join('')), ['connect-suite-settings:tab.autoclaw', 'ZCode Start Plan'])
+  assert.equal(initialTabs.length, 3)
+  assert.deepEqual(initialTabs.map(tab => tab.children.join('')), ['connect-suite-settings:tab.autoclaw', 'connect-suite-settings:tab.zcodePlan', 'ZCode Start Plan'])
   assert.equal(initialTabs[0].props['aria-selected'], true)
   assert.equal(initialTabs[1].props['aria-selected'], false)
+  assert.equal(initialTabs[2].props['aria-selected'], false)
   assert.equal(initialTabs[0].props.id.endsWith('-autoclaw-tab'), true)
-  assert.equal(initialTabs[1].props.id.endsWith('-zcode-tab'), true)
-  // AutoClaw is the default view. ZCode is not mounted until first selected,
-  // so opening settings to manage only AutoClaw sends no ZCode account requests.
+  assert.equal(initialTabs[1].props.id.endsWith('-zcode-plan-tab'), true)
+  assert.equal(initialTabs[2].props.id.endsWith('-zcode-tab'), true)
+  // AutoClaw is the default view. Neither ZCode view is mounted until first
+  // selected, so opening settings sends no ZCode account or cache requests.
   assert.equal(initial.some(node => node.type === props.autoclaw.component), true)
   assert.equal(initial.some(node => node.type === props.zcode.component), false)
   assert.equal(panelsOf(initial).length, 1)
@@ -331,11 +334,11 @@ test('one settings entry keeps both panels alive while switching tabs lazily', (
   assert.equal(initialTabs[0].props['aria-controls'], panelsOf(initial)[0].props.id)
   assert.equal(panelsOf(initial)[0].props['aria-labelledby'], initialTabs[0].props.id)
 
-  initialTabs[1].props.onClick()
+  initialTabs[2].props.onClick()
   const zcodeView = flatten(render(shell, props))
   const zcodeTabs = tabsOf(zcodeView)
   const zcodePanels = panelsOf(zcodeView)
-  assert.equal(zcodeTabs[1].props['aria-selected'], true)
+  assert.equal(zcodeTabs[2].props['aria-selected'], true)
   assert.equal(zcodePanels.length, 2)
   const autoPanel = zcodePanels.find(panel => panel.props.className.includes('dcs-view-autoclaw'))
   const zPanel = zcodePanels.find(panel => panel.props.className.includes('dcs-view-zcode'))
@@ -345,7 +348,7 @@ test('one settings entry keeps both panels alive while switching tabs lazily', (
   assert.equal(zcodeView.some(node => node.type === props.autoclaw.component), true)
   assert.equal(zcodeView.some(node => node.type === props.zcode.component), true)
   assert.equal(zPanel.props.id.endsWith('-zcode-panel'), true)
-  assert.equal(zPanel.props['aria-labelledby'], zcodeTabs[1].props.id)
+  assert.equal(zPanel.props['aria-labelledby'], zcodeTabs[2].props.id)
 
   zcodeTabs[0].props.onClick()
   const backToAuto = flatten(render(shell, props))
@@ -364,7 +367,7 @@ test('one settings entry keeps both panels alive while switching tabs lazily', (
   })
   const afterKey = flatten(render(shell, props))
   assert.equal(prevented, true)
-  assert.equal(tabsOf(afterKey)[1].props['aria-selected'], true)
+  assert.equal(tabsOf(afterKey)[1].props['aria-selected'], true, 'ArrowRight moves from AutoClaw to the distinct paid ZCode Plan view')
 
   cleanup()
   fake.dispose()
@@ -374,6 +377,62 @@ test('one settings entry keeps both panels alive while switching tabs lazily', (
   assert.equal(state.locales.size, 0)
   assert.deepEqual(errors, [])
   assert.deepEqual(state.errors, [])
+})
+
+test('ZCode Plan view is distinct from Start Plan and renders paid-plan states, errors and retry', () => {
+  const { make, render } = loadBundle()
+  const mod = make()
+  assert.match(source, /fetchPlanOverview/)
+  assert.match(source, /fetch\('\/api\/zcode-plan\/overview'/)
+  assert.equal(mod.settings.ZcodePlanContent({ overview: null, loading: true }).props.className, 'dcs-plan-page')
+  const ready = mod.settings.ZcodePlanContent({
+    loading: false,
+    overview: {
+      ok: true,
+      available: true,
+      cacheUpdatedAt: 1_700_000_000_000,
+      providers: [
+        { id: 'builtin:bigmodel-coding-plan', provider: 'bigmodel', label: 'BigModel Coding Plan（智谱）', status: 'available', available: true, reasonLabel: '已登录并可用（官方状态缓存）' },
+        { id: 'builtin:zai-coding-plan', provider: 'zai', label: 'Z.AI Coding Plan（国际站）', status: 'unavailable', available: false, reasonLabel: '官方 ZCode 尚未登录此套餐' },
+      ],
+    },
+    onRefresh() {},
+  })
+  const flatten = tree => {
+    const out = []
+    const visit = node => {
+      if (Array.isArray(node)) { node.forEach(visit); return }
+      if (typeof node === 'string') { out.push(node); return }
+      if (node === null || node === undefined || typeof node !== 'object') return
+      out.push(node)
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(tree)
+    return out
+  }
+  const text = flatten(ready).filter(node => typeof node === 'string').join('')
+  assert.match(text, /ZCode Plan/)
+  assert.match(text, /付费套餐/)
+  assert.match(text, /BigModel Coding Plan/)
+  assert.match(text, /已就绪/)
+  assert.match(text, /未就绪/)
+  assert.match(text, /与 ZCode Start Plan 的区别/)
+  assert.match(text, /不会把付费套餐混入 Start Plan 账号池/)
+  const rows = flatten(ready).filter(node => node.props && node.props['data-plan-provider'])
+  assert.deepEqual(rows.map(row => row.props['data-plan-status']), ['available', 'unavailable'])
+  const unavailable = flatten(mod.settings.ZcodePlanContent({
+    loading: false,
+    overview: { ok: true, available: false, message: '请先安装并登录官方 ZCode 客户端或 CLI。', providers: [] },
+    onRefresh() {},
+  }))
+  assert.equal(unavailable.some(node => node.props && node.props['data-zcode-plan-state'] === 'unavailable'), true)
+  assert.match(unavailable.filter(node => typeof node === 'string').join(''), /请先安装并登录官方 ZCode/)
+  const failed = flatten(mod.settings.ZcodePlanContent({ loading: false, overview: null, error: '读取失败：网络不可用', onRefresh() {} }))
+  assert.equal(failed.some(node => node.props && node.props.role === 'alert'), true)
+  const retry = flatten(mod.settings.ZcodePlanContent({ loading: false, overview: null, error: '读取失败', onRefresh() {} })).find(node => node.type === 'button')
+  assert.equal(typeof retry.props.onClick, 'function')
+  assert.equal(typeof mod.settings.ZcodePlanPanel, 'function')
+  assert.equal(typeof mod.settings.ZcodePlanPanel({}).type, 'function')
 })
 
 test('ZCode route badge registers when its optional services are available', () => {

@@ -15,7 +15,7 @@ export function tempDir(prefix = 'connect-suite-') {
  * exposed, and it implements the optional configEditor service well enough for
  * AutoClaw's real persistence path to run against an in-memory raw config.
  */
-export function createFakeContext({ rawConfig = {}, failAdapter = null } = {}) {
+export function createFakeContext({ rawConfig = {}, failAdapter = null, captureWebServer = false } = {}) {
   const state = {
     logs: { info: [], warn: [], error: [] },
     effects: [],
@@ -24,6 +24,7 @@ export function createFakeContext({ rawConfig = {}, failAdapter = null } = {}) {
     discoveries: [],
     tools: [],
     timers: [],
+    webRoutes: [],
     injections: [],
     listeners: new Map(),
     edits: [],
@@ -87,6 +88,18 @@ export function createFakeContext({ rawConfig = {}, failAdapter = null } = {}) {
     }
     if (names.includes('attachments')) scoped.attachments = { kind: 'test-attachments' }
     if (names.includes('tools')) scoped.tools = tools
+    if (names.includes('webServer')) {
+      scoped.webServer = {
+        register(route) {
+          const record = { route, active: true }
+          state.webRoutes.push(record)
+          return () => {
+            record.active = false
+            remove(state.webRoutes, record)
+          }
+        },
+      }
+    }
     if (names.includes('configEditor')) {
       scoped.configEditor = {
         async edit(entry, updater) {
@@ -128,8 +141,8 @@ export function createFakeContext({ rawConfig = {}, failAdapter = null } = {}) {
     timer,
     inject(names, callback) {
       state.injections.push([...names])
-      // The merged tests do not need web routes or a real browser connection.
-      if (names.includes('webServer')) return
+      // Most merged tests do not need web routes. Tests that inspect them opt in.
+      if (names.includes('webServer') && !captureWebServer) return
       callback(scopedContext(names))
     },
   }

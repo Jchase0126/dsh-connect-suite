@@ -436,9 +436,11 @@ test('fetchBalance: 保留已领取 Start Plan 的真实套餐、用量、周期
   assert.equal(bucket.remainingUnits, 270_000_000)
   assert.equal(bucket.periodEnd, endsAt * 1000)
   assert.equal(bucket.expiresAt, endsAt * 1000, '余额未单独返回到期时间时继承所属套餐的 ends_at')
-  // 通用额度汇总仍是既有语义，不因 Start Plan 真实用量展示而改变。
-  assert.equal(balance.remaining, 270_000_800)
-  assert.equal(balance.total, 300_001_000)
+  // Start Plan 账号池只汇总赠送额度；同一账号下的付费套餐桶不能混入。
+  assert.deepEqual(balance.buckets.map(bucket => bucket.planId), ['zcode-v3-start-plan'])
+  assert.equal(balance.buckets[0].userPlanId, 'user-plan-1')
+  assert.equal(balance.remaining, 270_000_000)
+  assert.equal(balance.total, 300_000_000)
 })
 
 test('fetchBalance: 没有 Start Plan 时不把其它付费套餐误标为 Start Plan 实际用量', async () => {
@@ -453,5 +455,7 @@ test('fetchBalance: 没有 Start Plan 时不把其它付费套餐误标为 Start
   assert.deepEqual(balance.startPlan.plans, [])
   assert.deepEqual(balance.startPlan.balances, [])
   assert.equal(balance.startPlan.active, false)
-  assert.equal(balance.remaining, 800, '通用余额汇总不受 Start Plan 展示过滤影响')
+  assert.deepEqual(balance.buckets, [])
+  assert.equal(balance.remaining, 0, '付费 Coding Plan 的额度绝不能进入 Start Plan 账号池')
+  assert.equal(balance.total, 0)
 })

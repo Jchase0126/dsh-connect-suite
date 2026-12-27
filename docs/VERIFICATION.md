@@ -1,6 +1,22 @@
 # 验证记录
 
-本文先记录 v1.3.2 的验证，再保留 v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+本文先记录 v1.4.0 的验证，再保留 v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+
+## v1.4.0（2026-12-27）
+
+本次将 Zcodivity 扩展为 **AutoClaw / ZCode Plan / ZCode Start Plan** 三个页签：新增的 ZCode Plan 是官方**付费** Coding Plan 的只读本机状态页，ZCode Start Plan 仍是官方**赠送**额度账号池，并隔离两者余额。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run build:client` | 退出码 `0`；根 `client.js` 重新生成并包含 ZCode Plan 只读页与三页签导航 |
+| `npm run verify` | 退出码 `0`；语法/生成物一致性通过，整合工程 **38/38 通过** |
+| `npm run test:upstream:zcode` | 退出码 `0`；ZCode 离线套件 **374/374 通过** |
+| 本机官方 ZCode 状态缓存只读探测 | `ok:true, available:true`；BigModel Coding Plan（智谱）`available`，Z.AI Coding Plan（国际站）`coding_plan_not_authenticated`；未修改官方文件 |
+| `npm pack` | `dist/dsh-connect-suite-1.4.0.tgz` 已生成，`prepack` 构建与检查通过，发布内容含 ZCode Plan 模块与测试 |
+
+覆盖范围：设置壳三页签（ARIA、键盘、懒加载、错误隔离与清理）、ZCode Plan 状态投影白名单/不可用与未知原因/缓存缺失与畸形处理、GET-only 与宿主会话认证、宿主路由注册及释放隔离；Start Plan 余额对 Start Plan 与显式付费 Coding Plan 的分流（检测到两类时赠额汇总不含付费套餐，付费套餐的待生效权益不混入赠送 pending），以及没有类型信息的旧响应兼容。新增测试锁定付费套餐不可被误呈为赠送实际用量/资格。
+
+**未验收的部分：**ZCode Plan 当前是官方本机 `coding-plan-cache.json` 的**只读状态展示**，不会发起付费模型推理，也不验证官方付费套餐余额；该缓存不等于实时权益。没有在运行中的桌面 DSH 里手动点击验证新页签渲染；源码仓库已更新后需重载/重启宿主，单刷新页面不足以卸载旧 Host 模块。请重载后在 Zcodivity 设置中确认三个页签及真实状态提示。
 
 ## v1.3.2（2026-12-27）
 

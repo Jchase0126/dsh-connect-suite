@@ -5,9 +5,10 @@
 整合包不是把两套代码合并成一个供应商，而是让它们在 DSH 中**共享一次装载**，同时保留各自独立身份：
 
 - Host 入口：`index.js` 导出一个 Cordis fiber（`name = 'connect-suite'`）和一个 `apply(ctx, config)`。
-- Client 入口：根 `client.js` 只包含一个 `window.__ModuleLoader__.load` 调用，其工厂在内部创建两个隔离的客户端实例。
+- Client 入口：根 `client.js` 只包含一个 `window.__ModuleLoader__.load` 调用，其工厂在内部创建两个隔离的上游客户端实例，并装配三个设置页签。
 - 配置：一个插件行、一个 `Config`，根节点只有 `autoclaw` 与 `zcode` 两个子树。
 - 运行时：两边仍注册各自的 provider id、路由、工具、定时器与账号存储；上游模块不知道对方存在。
+- 第三页签 ZCode Plan：本整合项目新增的**只读**官方付费套餐状态投影，通过独立 `/api/zcode-plan/overview` 返回官方本机缓存的非敏感状态；它与 Start Plan 账号池、凭据和模型调用完全隔离，不是付费套餐代理。
 
 没有改写的上游业务逻辑继续从 `vendor/` 直接导入，这样以后同步上游时只需要处理少量整合适配。
 
@@ -103,12 +104,18 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
    - `const BUNDLE_KEY = 'dsh-zcode-startplan'` → `'dsh-connect-suite'`
    这样两半的配置保存/注册都归到同一个插件行。
 4. 输出一个以 `dsh-connect-suite` 为 id 的新 loader 调用。合并后的 `apply(ctx)` 依次执行两半，记录 disposers；某一半同步抛错不会阻止另一半挂载；释放时逆序清理。工厂本身无副作用，只返回实例。
-5. 在 `src/client-shell.js` 中维护统一设置页的 React 壳：它只注册一个 `settings.section`（id `connect-suite-settings`、顺序 32、复用 AutoClaw 图标与词典机制），内部用可键盘操作的 ARIA 页签切换。AutoClaw 收到 `registerSettings: false` 时不再单独占用设置分区，而是把 `ConnectionCard`、store 与本地化函数交给壳；ZCode 仅额外导出既有 `Panel`。只打开 AutoClaw 时不会挂载 ZCode；首次切到 ZCode 后两边都保持挂载，仅用 `hidden` 隐藏非活动面板。若 ZCode 未提供 `Panel`，整合层自动退回 AutoClaw 独立设置项。
+5. 在 `src/client-shell.js` 中维护统一设置页的 React 壳：它只注册一个 `settings.section`（id `connect-suite-settings`、顺序 32、复用 AutoClaw 图标与词典机制），内部用可键盘操作的 ARIA 页签切换 **AutoClaw / ZCode Plan / ZCode Start Plan**。AutoClaw 收到 `registerSettings: false` 时不再单独占用设置分区，而是把 `ConnectionCard`、store 与本地化函数交给壳；ZCode 仅额外导出既有 `Panel`。ZCode Plan 是壳内置的独立只读组件，访问该页签时才请求 `/api/zcode-plan/overview`，从不调用 Start Plan 的账号/领取 API；首次切到 Start Plan 后才挂载其 `Panel`。已访问的页签用 `hidden` 隐藏而非卸载，以保留输入与加载状态。若 ZCode 未提供 `Panel`，整合层自动退回 AutoClaw 独立设置项。
 6. 加头部注释“不要手改生成物”。
 
 `--check` 模式会重新生成并与现有 `client.js` 字节比较，因此提交生成物与源一致时可作为漂移门禁。
 
 **边界：**整合层只改写两个身份常量、通过选项关闭 AutoClaw 的独立设置注册，并新增一个外层设置壳；不重写两套面板的内部 UI 逻辑、i18n key、业务样式或 store。设置壳使用独立的 `.dcs-*` 样式；AutoClaw 页签只中和外层 `.ac-page` 的宽度与留白，避免其通用后代样式影响 ZCode。如果未来上游客户端改变工厂形态或包身份变量格式，构建脚本会显式失败，需要更新 `scripts/build-client.mjs` 与 `tests/client.test.mjs`。如果上游新增了对宿主服务的顶层依赖，应把对应包加入 `package.json` 的 `dsh.client.inject` 并验证加载顺序。
+
+### ZCode Plan 只读边界
+
+- `src/zcode-plan.js` 只读官方 `coding-plan-cache.json` 的 `entryStatus`，把 `builtin:bigmodel-coding-plan` 与 `builtin:zai-coding-plan` 投影为固定白名单字段（`status/available/reason/reasonLabel` 等）。读取失败、文件缺失、超限或格式不符统一降级为空态/状态说明，不抛敏感细节。
+- `/api/zcode-plan/overview` 由 `index.js` 通过 `ctx.inject(['webServer'], ...)` 注册，GET-only、由宿主 WebServer 做会话认证。该注入独立捕获异常并在 fiber 释放时撤销；不参与 `Config`、不引入新的 provider id、工具或自动任务。
+- 官方付费套餐与官方赠送的 Start Plan 是两种不同产品。ZCode Plan 页仅报告官方**本机状态缓存**，不证明实时服务器权益，也不实际代理其模型请求；Start Plan 余额投影在 `upstream-api.js` 中隔离显式付费套餐，只有缺少类型信息的旧响应退回全量聚合。后续实现付费套餐代理时必须保持两者的状态、凭据和额度不互相污染。
 
 ## 运行时污染控制
 
@@ -124,6 +131,6 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
 | `index.js`, `src/`, `tests/` | 本整合项目 | 可以自由演进合并逻辑与契约测试 |
 | `scripts/build-client.mjs`, 根 `client.js` | 本整合项目 | 生成器与生成物必须一起提交 |
 | `vendor/autoclaw/` | AutoClaw 上游 + 整合适配 | MIT；当前副本的改动记录在 `UPSTREAM.md` |
-| `vendor/zcode-startplan/` | ZCode 上游 | GPL；当前副本原样保留；改动时记得遵守许可证与上游约定 |
+| `vendor/zcode-startplan/` | ZCode 上游 + 本地适配 | GPL；已包含额度/赠额与宿主兼容修复；改动时遵守许可证与上游约定 |
 
 具体修改清单见 [UPSTREAM.md](../UPSTREAM.md)，迭代流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
