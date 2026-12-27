@@ -416,8 +416,8 @@ test('ZCode Plan view is distinct from Start Plan and renders paid-plan states, 
   assert.match(text, /BigModel Coding Plan/)
   assert.match(text, /已就绪/)
   assert.match(text, /未就绪/)
-  assert.match(text, /与 ZCode Start Plan 的区别/)
-  assert.match(text, /不会把付费套餐混入 Start Plan 账号池/)
+  assert.doesNotMatch(text, /与 ZCode Start Plan 的区别|本页不读取|不会把付费套餐混入 Start Plan 账号池/)
+  assert.equal(flatten(ready).some(node => node.props && node.props.className === 'dcs-plan-note'), false)
   const rows = flatten(ready).filter(node => node.props && node.props['data-plan-provider'])
   assert.deepEqual(rows.map(row => row.props['data-plan-status']), ['available', 'unavailable'])
   const unavailable = flatten(mod.settings.ZcodePlanContent({

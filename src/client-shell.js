@@ -57,9 +57,6 @@ const __suite = (() => {
     .dcs-plan-pill { flex: none; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; color: var(--dsw-alias-label-secondary); font-size: 11px; }
     .dcs-plan-pill.is-ready { color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }
     .dcs-plan-meta { margin-top: 10px; color: var(--dsw-alias-label-secondary); font-size: 11px; }
-    .dcs-plan-note { display: grid; gap: 4px; margin-top: 16px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
-    .dcs-plan-note strong { color: var(--dsw-alias-label-primary); font-weight: 600; }
-    .dcs-plan-note p { margin: 0; }
     .dcs-plan-actions { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
     .dcs-plan-error { margin-bottom: 12px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; color: var(--dsw-alias-error-primary, #e5484d); background: var(--dsw-alias-bg-layer-2); }
     .dcs-plan-button { appearance: none; min-height: 30px; padding: 4px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }
@@ -322,16 +319,6 @@ const __suite = (() => {
             dirty ? h('span', { className: 'dcs-plan-section-hint' }, '选择已修改，尚未保存') : null
           ),
           catalog && catalog.ok === true ? h('div', { className: 'dcs-plan-meta' }, `${catalog.source || '官方公开客户端模型目录'} · 读取于 ${formatPlanTime(catalog.fetchedAt)}`) : null
-        ),
-        h('div', { className: 'dcs-plan-meta' },
-          overview && overview.available === true
-            ? `官方状态缓存更新于 ${formatPlanTime(overview.cacheUpdatedAt)} · 本页不读取、不解密、不复制官方登录凭据。`
-            : '本页不读取、不解密、不复制官方登录凭据。'
-        ),
-        h('div', { className: 'dcs-plan-note' },
-          h('strong', null, '与 ZCode Start Plan 的区别'),
-          h('p', null, 'ZCode Plan 是官方付费 Coding Plan；ZCode Start Plan 是官方赠送额度，继续使用独立的 Start Plan 账号池、体验套餐领取和免费选号。'),
-          h('p', null, '本页不会把付费套餐混入 Start Plan 账号池，也不会自动领取或消耗任何额度。模型选择会独立保存；从官方公开目录拉取的模型是候选列表，不代表账号实时权益，也不能证明本插件已经接入付费模型推理。当前付费账号仅从 Start Plan 列表归入本页展示；要在 DSH 中实际调用付费套餐，仍请使用官方 ZCode 客户端或独立的桥接方案。')
         ),
         h('div', { className: 'dcs-plan-actions' },
           h('button', { type: 'button', className: 'dcs-plan-button', disabled: loading === true, onClick: onRefresh }, loading === true ? '读取中…' : '重新读取')

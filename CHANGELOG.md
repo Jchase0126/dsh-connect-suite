@@ -2,6 +2,18 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.2] — 2026-12-27
+
+### 界面精简
+
+- **移除 ZCode Plan 页底部冗长说明**：不再显示官方状态缓存的底部凭据提示，以及“与 ZCode Start Plan 的区别”整段说明；付费账号、实时额度进度条、模型候选与选择、重新读取按钮均保留。
+
+### 验证
+
+- `npm run build:client`、`npm run check` 通过。
+- `npm run verify`：**45/45 通过**（更新断言，确保底部说明不再渲染）。
+- `npm pack`：生成 `dist/dsh-connect-suite-1.5.2.tgz`。
+
 ## [1.5.1] — 2026-12-27
 
 ### 界面优化
