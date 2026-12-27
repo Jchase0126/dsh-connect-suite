@@ -1,6 +1,21 @@
 # 验证记录
 
-本文先记录 v1.5.4 的验证，再保留 v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+本文先记录 v1.5.5 的验证，再保留 v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+
+## v1.5.5（2026-12-27）
+
+本次将 ZCode Plan 从状态与模型选择页升级为真正可用的独立付费模型供应商 `zcode-plan`。它继续与官方赠送额度的 ZCode Start Plan 分开管理。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run verify` | 退出码 `0`；语法、根客户端生成物一致性通过；整合工程 **50/50 通过** |
+| `npm run test:upstream:zcode` | 退出码 `0`；**376/376 通过** |
+| 新增适配器自动测试 | **18/18 通过**（本次聚焦的 provider/integration/client 三个文件合计）；覆盖项目与 `apiKey` 标识选择、业务凭据换项目令牌、官方 Anthropic 兼容 SSE、不发送 Start Plan JWT、无选择隐藏 provider、401/403 与 400 的脱敏失败、2 个 provider 契约方法及图片投影 |
+| 真实本机付费调用 | 使用本机账号池中已归入付费的 BigModel 账号运行 `D:/Deepseek/tmp/probe-paid-adapter.mjs`；先经官方客户信息、项目、API Key 与 `access_tokens` 接口换取项目令牌，再请求 `https://open.bigmodel.cn/api/anthropic/v1/messages`，模型 `GLM-5.4`；事件包含 `text-delta`、`usage`，`finish` 为 `{"kind":"stop"}`，返回文本「可用」。同一次真实解析确认列表条目的 `apiKey` 才是 `access_tokens` 的 URL 标识，测试 mock 已按真实形状更新。 |
+| 界面与宿主契约 | ZCode Plan 提示保存后在 DSH 模型选择器使用；providerInfo 返回 `{id,name}`，提供注册时必需 `providerRetryPolicy`，`imageRequestTarget` 对空图片安全；`npm run build:client` 重新生成根 `client.js`（295419 bytes） |
+| `npm pack` | 生成 `dist/dsh-connect-suite-1.5.5.tgz`，`prepack` 构建与检查通过；包内包含新适配器源码、适配器测试与更新后的根 `client.js` |
+
+**未验收与边界：**真实本机探测验证了付费通道的凭据交换、SSE 与文本输出，但没有在**重启后的桌面 DSH 窗口**里手动点击模型选择器完成一次界面端到端请求；桌面端需重启/重载加载 1.5.5 后按说明操作。适配器为社区独立实现，不读取官方 `credentials.json`、不保证所有模型参数或官方权益都受支持；真实推理会使用付费套餐额度，不消耗 Start Plan 赠送额度。未验证 Z.AI 的真实账号通道（由离线 mock 覆盖）；探测脚本仅在本机临时目录，不进入 Git 仓库或发布包。
 
 ## v1.5.4（2026-12-27）
 

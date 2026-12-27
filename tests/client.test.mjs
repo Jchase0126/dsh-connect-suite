@@ -483,6 +483,8 @@ test('ZCode Plan renders official paid model choices, toggles selection and expo
   assert.match(text, /GLM-5\.4/)
   assert.match(text, /BigModel \/ Z\.AI/)
   assert.match(text, /候选模型/)
+  assert.match(text, /在 DSH 模型选择器中选择 ZCode Plan 即可调用官方付费通道/)
+  assert.match(text, /不消耗 Start Plan 赠送额度/)
   const save = nodes.find(node => node.type === 'button' && Array.isArray(node.children) && node.children.includes('保存已选模型'))
   assert.equal(save.props.disabled, true, 'unchanged selection cannot be saved twice')
   const dirtyNodes = flatten(mod.settings.ZcodePlanContent({ ...props, selectedModels: ['GLM-5.4', 'GLM-5.3-Flash'] }))

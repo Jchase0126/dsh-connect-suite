@@ -7,8 +7,8 @@
 - Host 入口：`index.js` 导出一个 Cordis fiber（`name = 'connect-suite'`）和一个 `apply(ctx, config)`。
 - Client 入口：根 `client.js` 只包含一个 `window.__ModuleLoader__.load` 调用，其工厂在内部创建两个隔离的上游客户端实例，并装配三个设置页签。
 - 配置：一个插件行、一个 `Config`，根节点只有 `autoclaw` 与 `zcode` 两个子树。
-- 运行时：两边仍注册各自的 provider id、路由、工具、定时器与账号存储；上游模块不知道对方存在。
-- 第三页签 ZCode Plan：本整合项目新增的**只读**官方付费套餐状态投影，通过独立 `/api/zcode-plan/overview` 返回官方本机缓存的非敏感状态；它与 Start Plan 账号池、凭据和模型调用完全隔离，不是付费套餐代理。
+- 运行时：AutoClaw 与 ZCode Start Plan 保留各自的 provider id、路由、工具、定时器与账号存储；整合层另外注册独立的付费 provider `zcode-plan`。
+- 第三页签 ZCode Plan：本整合项目新增的官方付费 Coding Plan 状态、付费账号额度与模型选择页；模型请求由独立的 `src/zcode-plan-provider.js` 适配器直连官方付费通道。它与 Start Plan 赠送额度、统一选号和免费模型调用相互隔离。
 
 没有改写的上游业务逻辑继续从 `vendor/` 直接导入，这样以后同步上游时只需要处理少量整合适配。
 
@@ -111,16 +111,17 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
 
 **边界：**整合层只改写两个身份常量、通过选项关闭 AutoClaw 的独立设置注册，并新增一个外层设置壳；不重写两套面板的内部 UI 逻辑、i18n key、业务样式或 store。设置壳使用独立的 `.dcs-*` 样式；AutoClaw 页签只中和外层 `.ac-page` 的宽度与留白，避免其通用后代样式影响 ZCode。如果未来上游客户端改变工厂形态或包身份变量格式，构建脚本会显式失败，需要更新 `scripts/build-client.mjs` 与 `tests/client.test.mjs`。如果上游新增了对宿主服务的顶层依赖，应把对应包加入 `package.json` 的 `dsh.client.inject` 并验证加载顺序。
 
-### ZCode Plan 只读边界
+### ZCode Plan 状态、账号与付费调用边界
 
 - `src/zcode-plan.js` 只读官方 `coding-plan-cache.json` 的 `entryStatus`，把 `builtin:bigmodel-coding-plan` 与 `builtin:zai-coding-plan` 投影为固定白名单字段（`status/available/reason/reasonLabel` 等）。读取失败、文件缺失、超限或格式不符统一降级为空态/状态说明，不抛敏感细节。
-- `/api/zcode-plan/overview` 由 `index.js` 通过 `ctx.inject(['webServer'], ...)` 注册，GET-only、由宿主 WebServer 做会话认证。该注入独立捕获异常并在 fiber 释放时撤销；不参与 `Config`、不引入新的 provider id、工具或自动任务。
-- 官方付费套餐与官方赠送的 Start Plan 是两种不同产品。ZCode Plan 页仅报告官方**本机状态缓存**，不证明实时服务器权益，也不实际代理其模型请求；Start Plan 余额投影在 `upstream-api.js` 中隔离显式付费套餐，只有缺少类型信息的旧响应退回全量聚合。后续实现付费套餐代理时必须保持两者的状态、凭据和额度不互相污染。
+- `/api/zcode-plan/overview`、`/api/zcode-plan/models` 与付费账号归类接口由 `index.js` 通过 `ctx.inject(['webServer'], ...)` 注册，由宿主 WebServer 做会话认证并独立释放；不参与 `Config`。保存模型选择后调用 `ctx.llm.emitAdaptersUpdated()` 刷新宿主目录。
+- `src/zcode-plan-provider.js` 注册新 provider `zcode-plan`。当保存的选择非空时，`listModels` 仅暴露所选官方付费目录模型；`prepareCall` / `stream` 调用官方 Anthropic 兼容通道。适配器复用现有账号池中的已启用付费账号，用平台业务登录凭据向官方换取短期 Coding Plan 项目令牌并缓存，然后直连 BigModel（`open.bigmodel.cn`）或 Z.AI（`api.z.ai`）。它不读取或解密官方 `credentials.json`，不把付费账号加入 Start Plan 免费选号池，也不消耗赠送额度。
+- 官方付费套餐与官方赠送的 Start Plan 是两种不同产品。ZCode Plan 页的套餐可用性来自官方**本机状态缓存**，不证明实时服务器权益；真实调用能力只由已选模型、付费账号与官方接口决定。Start Plan 余额投影在 `upstream-api.js` 中隔离显式付费套餐，只有缺少类型信息的旧响应退回全量聚合。付费推理失败返回脱敏终止错误，不输出上游正文或任何凭据。
 
 ## 运行时污染控制
 
-- 两边共享同一个 `ctx`，但各自只注册自己的内容；`config.autoclaw` 与 `config.zcode` 不互相可见，也不能通过配置串改对方字段。
-- 账号与令牌不集中到整合层：AutoClaw 继续走本机只读凭据，ZCode 继续走自己的存储。
+- 三个部分共享同一个 `ctx`，但各自只注册自己的内容；`config.autoclaw` 与 `config.zcode` 不互相可见，也不能通过配置串改对方字段。
+- 账号与令牌不集中到整合层：AutoClaw 继续走本机只读凭据，ZCode Start Plan 与 ZCode Plan 继续使用插件自己的账号存储；付费适配器只在本机内存中换取/缓存短期项目令牌，持久化的付费选择只有模型 ID。
 - 不要在同一 profile 启用两个原版。供应商 id、工具名、`/api/autoclaw/*` 路由和若干 UI 座位按上游设计是独占的；本整合包不提供多实例命名空间。
 - 根包没有运行时 npm 依赖；本地开发为了跑验证脚本临时装过的依赖不会进入发布包（`files` 白名单控制）。
 
@@ -128,7 +129,7 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
 
 | 路径 | 所有权 | 说明 |
 | --- | --- | --- |
-| `index.js`, `src/`, `tests/` | 本整合项目 | 可以自由演进合并逻辑与契约测试 |
+| `index.js`, `src/`, `tests/` | 本整合项目 | 可以自由演进合并逻辑、付费适配器与契约测试 |
 | `scripts/build-client.mjs`, 根 `client.js` | 本整合项目 | 生成器与生成物必须一起提交 |
 | `vendor/autoclaw/` | AutoClaw 上游 + 整合适配 | MIT；当前副本的改动记录在 `UPSTREAM.md` |
 | `vendor/zcode-startplan/` | ZCode 上游 + 本地适配 | GPL；已包含额度/赠额与宿主兼容修复；改动时遵守许可证与上游约定 |

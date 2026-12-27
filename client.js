@@ -4767,6 +4767,7 @@ window.__ModuleLoader__.load({
         .dcs-plan-model-meta { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
         .dcs-plan-model-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
         .dcs-plan-notice { margin-top: 10px; padding: 9px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }
+        .dcs-plan-route-note { margin: 0 0 12px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); line-height: 1.6; }
         .dcs-plan-account { display: grid; gap: 6px; padding: 11px 13px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
         .dcs-plan-account-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
         .dcs-plan-account-limits { display: grid; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
@@ -4909,12 +4910,13 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dcs-plan-head' },
               h('div', null,
                 h('h3', { className: 'dcs-plan-title' }, 'ZCode Plan'),
-                h('p', { className: 'dcs-plan-subtitle' }, '官方付费 Coding Plan · 与官方赠送的 ZCode Start Plan 分开管理')
+                h('p', { className: 'dcs-plan-subtitle' }, '官方付费 Coding Plan · 独立于官方赠送的 ZCode Start Plan')
               ),
               h('span', { className: 'dcs-plan-badge' }, '付费套餐')
             ),
             error ? h('div', { className: 'dcs-plan-error', role: 'alert' }, error) : null,
             props.notice ? h('div', { className: 'dcs-plan-notice', role: 'status' }, props.notice) : null,
+            h('div', { className: 'dcs-plan-route-note' }, '在下方勾选并保存模型后，在 DSH 模型选择器中选择 ZCode Plan 即可调用官方付费通道；使用本机账号的业务凭据换取官方项目令牌，不消耗 Start Plan 赠送额度。实际可用性取决于你的官方套餐与账号状态。'),
             loading === true
               ? h('div', { className: 'dcs-plan-empty', 'data-zcode-plan-state': 'loading' }, '正在读取本机官方 ZCode 的付费套餐状态…')
               : overview
@@ -5053,7 +5055,7 @@ window.__ModuleLoader__.load({
           try {
             const result = await savePlanModels(state.selectedModels)
             const saved = Array.isArray(result.selectedModels) ? result.selectedModels : state.selectedModels
-            setState(previous => ({ ...previous, saving: false, selectedModels: saved, savedModels: saved, notice: `已保存 ${saved.length} 个 ZCode Plan 模型选择。` }))
+            setState(previous => ({ ...previous, saving: false, selectedModels: saved, savedModels: saved, notice: `已保存 ${saved.length} 个 ZCode Plan 模型，DSH 模型选择器已刷新。` }))
           } catch (failure) {
             setState(previous => ({ ...previous, saving: false, error: failure instanceof Error ? failure.message : String(failure) }))
           }

@@ -17,6 +17,7 @@ import * as zcodePlugin from './vendor/zcode-startplan/index.js'
 import { Config } from './src/config.js'
 import { isVolatile } from './src/volatile.js'
 import { makeZcodePlanRoutes } from './src/zcode-plan.js'
+import { createZcodePlanProvider } from './src/zcode-plan-provider.js'
 
 export {
   Config,
@@ -142,12 +143,37 @@ export function apply(ctx, config) {
   // already cached by the official ZCode client. It deliberately does not use
   // the Start Plan account pool, claim flow, or official encrypted credentials.
   // Registration is isolated so an older host without webServer still starts.
+  // The paid channel exchanges the local account's business token for an
+  // official Coding Plan project token and calls the official Anthropic API.
+  // It never enters the Start Plan gift-quota selector.
+  let planProvider
+  try {
+    const dataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
+    planProvider = createZcodePlanProvider({
+      ...(dataDir ? { dataDir } : {}),
+      resolveAttachments: typeof ctx.get === 'function' ? () => ctx.get('attachments') : undefined,
+      log: message => log.info(message),
+    })
+    if (typeof ctx.llm?.registerAdapter === 'function') {
+      const undoPlan = ctx.llm.registerAdapter([planProvider.provider], planProvider.adapter)
+      if (typeof undoPlan === 'function') cleanups.push({ label: 'zcode-plan-adapter', dispose: undoPlan })
+      planProvider.ready.catch(error => log.error('[connect-suite] ZCode Plan 账号库初始化失败（只影响付费适配器）:', error))
+    }
+  } catch (error) {
+    log.warn('[connect-suite] ZCode Plan 付费适配器注册失败（不影响 Start Plan）:', error)
+  }
+
   if (typeof ctx.inject === 'function') {
     try {
       ctx.inject(['webServer'], webCtx => {
         if (!webCtx || !webCtx.webServer || typeof webCtx.webServer.register !== 'function') return
         const dataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
-        for (const route of makeZcodePlanRoutes({ dataDir })) {
+        for (const route of makeZcodePlanRoutes({
+          dataDir,
+          onSelectionSaved: () => {
+            try { ctx.llm?.emitAdaptersUpdated?.() } catch { /* older hosts simply refresh on next open */ }
+          },
+        })) {
           const undo = webCtx.webServer.register(route)
           if (typeof undo === 'function') cleanups.push({ label: 'zcode-plan-route', dispose: undo })
         }
@@ -161,6 +187,7 @@ export function apply(ctx, config) {
 
   return async () => {
     disposed = true
+    try { await planProvider?.dispose() } catch (error) { log.error('[connect-suite] ZCode Plan 账号库清理失败:', error) }
     // Reverse activation order; each side is isolated so one cleanup failure
     // cannot leak the other side's resources.
     for (const entry of cleanups.reverse()) {

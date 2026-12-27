@@ -333,6 +333,7 @@ export function makeZcodePlanRoutes(deps = {}) {
   const fetchCatalog = typeof deps.fetchCatalog === 'function' ? deps.fetchCatalog : fetchOfficialPaidModelCatalog
   const readSelection = typeof deps.readSelection === 'function' ? deps.readSelection : readZcodePlanSelection
   const saveSelection = typeof deps.saveSelection === 'function' ? deps.saveSelection : saveZcodePlanSelection
+  const onSelectionSaved = typeof deps.onSelectionSaved === 'function' ? deps.onSelectionSaved : undefined
   const fileOptions = typeof deps.dataDir === 'string' && deps.dataDir.trim() !== '' ? { dataDir: deps.dataDir } : {}
   return [{
     kind: 'exact',
@@ -384,6 +385,7 @@ export function makeZcodePlanRoutes(deps = {}) {
         }
         try {
           const selectedModels = await saveSelection(body.models, fileOptions)
+          try { onSelectionSaved?.(selectedModels) } catch { /* refresh notification must not fail the save */ }
           writeJson(res, 200, { ok: true, selectedModels })
         } catch (error) {
           writeJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) })

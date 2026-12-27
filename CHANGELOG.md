@@ -2,6 +2,25 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.5] — 2026-12-27
+
+### ZCode Plan 官方付费通道真正接入 DSH
+
+- **新增独立 `zcode-plan` 付费模型供应商**：在 ZCode Plan 页勾选并保存官方公开目录中的付费模型后，模型会出现在 DSH 模型选择器；请求通过 `src/zcode-plan-provider.js` 直连对应渠道的官方 Anthropic 兼容 `/api/anthropic/v1/messages`，不再只是展示状态与保存选择。
+- **凭据换取只在本机进行**：仅对已归入付费、已启用且具有平台业务登录凭据的账号，调用官方客户信息/项目/API Key 接口，用 `zcode-api-key` 的项目条目标识换取短期 Coding Plan 项目令牌并在内存缓存；不读取或解密官方 `credentials.json`，不输出登录令牌、项目令牌或上游错误正文，也不发送 Start Plan 的赠送 JWT。请求失败自动尝试下一个可用付费账号，并输出脱敏的终止错误。
+- **复用账号与额度边界**：付费适配器不把账号加入 Start Plan 统一选号或免费模型调用，不消耗赠送额度；官方付费套餐状态仍与本机缓存、实时付费账号归类和模型选项目录分别展示。模型目录为空时隐藏付费 provider；推理失败的账号级重试与宿主适配器生命周期保持隔离。
+- **适配真实宿主契约**：实现 `providerInfo`（`{id,name}`）、`providerRetryPolicy`、`prepareCall`、`resolveModel`、`listModels`、`imageRequestPricing`、`imageRequestTarget` 与 `stream`，注册和释放均不破坏 AutoClaw / Start Plan。
+- **界面与文档**：ZCode Plan 页说明保存后即可在 DSH 选择该分组调用付费通道；同步更新 README、架构、配置、排障与验证文档。
+
+### 验证
+
+- 真实本机探测：使用本机账号池中的 BigModel 付费账号经新适配器换取项目令牌并调用官方付费通道 `GLM-5.4`，成功返回文本「可用」与正常 `stop`。探测脚本不进入仓库，日志不输出令牌。
+- `npm run verify`：**50/50 通过**（含新增付费适配器契约/SSE/脱敏/回退与既有整合、三页签回归）。
+- `npm run test:upstream:zcode`：**376/376 通过**。
+- `npm pack`：生成 `dist/dsh-connect-suite-1.5.5.tgz`，`prepack` 构建与检查通过。
+
+**边界：**这是社区实现的独立付费适配器，不是 ZCode 官方发行版；未在重启后的桌面 DSH 内逐项点击模型选择器，模型实际可用性、权益与参数支持仍取决于官方账号、套餐和接口。
+
 ## [1.5.4] — 2026-12-27
 
 ### AutoClaw 积分卡界面优化

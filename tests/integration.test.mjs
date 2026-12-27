@@ -34,13 +34,16 @@ test('merged host entry registers both plugins, hot-applies AutoClaw edits, pers
       disposeMerged = apply(ctx, resolved)
       assert.equal(typeof disposeMerged, 'function')
 
-      await waitFor(() => state.adapters.length === 2, { label: 'both llm adapters' })
+      await waitFor(() => state.adapters.length === 3, { label: 'all three llm adapters' })
       const byRoute = new Map(state.adapters.map(record => [record.routes[0], record]))
-      assert.deepEqual([...byRoute.keys()].sort(), ['autoclaw', 'zcode-start-plan'])
+      assert.deepEqual([...byRoute.keys()].sort(), ['autoclaw', 'zcode-plan', 'zcode-start-plan'])
       assert.deepEqual(byRoute.get('autoclaw').routes, ['autoclaw'])
+      assert.deepEqual(byRoute.get('zcode-plan').routes, ['zcode-plan'])
       assert.deepEqual(byRoute.get('zcode-start-plan').routes, ['zcode-start-plan'])
       // AutoClaw passes a plain adapter object, ZCode a class instance; both expose the stream contract.
       assert.equal(typeof byRoute.get('autoclaw').adapter.stream, 'function')
+      assert.equal(typeof byRoute.get('zcode-plan').adapter.stream, 'function')
+      assert.equal(typeof byRoute.get('zcode-plan').adapter.listModels, 'function')
       assert.equal(typeof byRoute.get('zcode-start-plan').adapter.stream, 'function')
       assert.equal(typeof byRoute.get('zcode-start-plan').adapter.listModels, 'function')
       assert.equal(state.adapters.every(record => record.active), true)
@@ -84,7 +87,7 @@ test('merged host entry registers both plugins, hot-applies AutoClaw edits, pers
       ctx.emit('loader/volatile-update', [['autoclaw']])
       const afterHot = await manage.execute({ action: 'status' }, { signal: abortSignal() })
       assert.equal(afterHot.settings.refreshIntervalSeconds, 180)
-      assert.equal(state.adapters.length, 2, 'volatile update must not re-register adapters')
+      assert.equal(state.adapters.length, 3, 'volatile update must not re-register adapters')
       assert.equal(state.emitUpdates, 1, 'volatile update must not emit adapters-updated')
 
       // Real management-tool settings action -> runtime.persist -> configEditor.edit updater.
@@ -153,9 +156,10 @@ test('a failure while starting AutoClaw is isolated: ZCode still loads and dispo
       fake = createFakeContext({ rawConfig: raw, failAdapter: 'autoclaw' })
       const { ctx, state } = fake
       disposeMerged = apply(ctx, Config(raw))
-      await waitFor(() => state.adapters.length === 1, { label: 'ZCode adapter despite AutoClaw failure' })
-      assert.deepEqual(state.adapters[0].routes, ['zcode-start-plan'])
-      assert.equal(state.adapters[0].active, true)
+      await waitFor(() => state.adapters.length === 2, { label: 'both ZCode adapters despite AutoClaw failure' })
+      const routes = state.adapters.map(record => record.routes[0]).sort()
+      assert.deepEqual(routes, ['zcode-plan', 'zcode-start-plan'])
+      assert.equal(state.adapters.every(record => record.active), true)
       assert.deepEqual(state.providers, [])
       assert.deepEqual(state.discoveries, [])
       assert.deepEqual(state.tools, [])
