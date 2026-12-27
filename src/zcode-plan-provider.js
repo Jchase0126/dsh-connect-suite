@@ -21,6 +21,11 @@ import { readSseEvents } from '../vendor/zcode-startplan/lib/sse.js'
 import { scrubFailureChunk } from '../vendor/zcode-startplan/lib/fallback.js'
 import { ZCODE_FALLBACK_MODELS } from '../vendor/zcode-startplan/lib/upstream.js'
 import { readZcodePlanSelection } from './zcode-plan.js'
+import {
+  DEFAULT_ZCODE_PLAN_PREFERENCES,
+  normalizeZcodePlanPreferences,
+  readZcodePlanPreferences,
+} from './zcode-plan-preferences.js'
 
 export const ZCODE_PLAN_PROVIDER = 'zcode-plan'
 export const ZCODE_PLAN_DISPLAY_NAME = 'ZCode Plan（官方付费 Coding Plan）'
@@ -183,6 +188,22 @@ function toModelInfo(provider, model) {
   return info
 }
 
+/**
+ * Advertise the user's default effort only when that model supports it.
+ * An unsupported preference falls back to the model's own default; an explicit
+ * per-request effort is handled separately in stream and always wins.
+ */
+export function withZcodePlanDefaultReasoning(info, preference) {
+  if (preference === 'auto' || typeof preference !== 'string') return info
+  if (info?.reasoning && Array.isArray(info.reasoning.efforts)) {
+    if (!info.reasoning.efforts.some(effort => effort.id === preference)) return info
+    return { ...info, reasoning: { ...info.reasoning, defaultEffort: preference } }
+  }
+  // Internal selected-model rows still carry the raw upstream reasoningLevels shape.
+  if (!Array.isArray(info?.reasoningLevels) || !info.reasoningLevels.includes(preference)) return info
+  return { ...info, defaultReasoningLevel: preference }
+}
+
 function failureOf(error) {
   let code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : 'PROVIDER_ERROR'
   if (error?.name === 'AbortError' || error?.name === 'TimeoutError') code = 'ABORTED'
@@ -212,6 +233,9 @@ export function createZcodePlanProvider(options = {}) {
   const modelReader = typeof options.readSelection === 'function'
     ? options.readSelection
     : () => readZcodePlanSelection({ dataDir })
+  const preferenceReader = typeof options.readPreferences === 'function'
+    ? options.readPreferences
+    : () => readZcodePlanPreferences({ dataDir })
   const accountsProvider = typeof options.listAccounts === 'function'
     ? options.listAccounts
     : Array.isArray(options.accounts) ? () => options.accounts : undefined
@@ -243,6 +267,14 @@ export function createZcodePlanProvider(options = {}) {
     }
   }
 
+  async function effectivePreferences() {
+    try {
+      return normalizeZcodePlanPreferences(await preferenceReader()) ?? { ...DEFAULT_ZCODE_PLAN_PREFERENCES }
+    } catch {
+      return { ...DEFAULT_ZCODE_PLAN_PREFERENCES }
+    }
+  }
+
   async function getToken(account, signal) {
     const credential = account.credential
     const channel = channelOf(credential)
@@ -266,12 +298,15 @@ export function createZcodePlanProvider(options = {}) {
     providerRetryPolicy() {},
     async listModels(requestedProvider) {
       const target = requestedProvider ?? provider
-      return (await selectedModels()).map(model => toModelInfo(target, model))
+      const preference = (await effectivePreferences()).defaultReasoningEffort
+      return (await selectedModels()).map(model => withZcodePlanDefaultReasoning(toModelInfo(target, model), preference))
     },
     async resolveModel(requestedProvider, model) {
       const target = requestedProvider ?? provider
       const found = (await selectedModels()).find(item => item.id === model)
-      return found ? toModelInfo(target, found) : { provider: target, id: model, name: model }
+      if (!found) return { provider: target, id: model, name: model }
+      const preference = (await effectivePreferences()).defaultReasoningEffort
+      return withZcodePlanDefaultReasoning(toModelInfo(target, found), preference)
     },
     async prepareCall(requestedProvider, model, signal) {
       return {
@@ -289,17 +324,21 @@ export function createZcodePlanProvider(options = {}) {
         let failure
         try {
           if (callOptions?.signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' })
-          const info = (await selectedModels()).find(item => item.id === callOptions?.model)
+          const preference = await effectivePreferences()
+          const selected = (await selectedModels()).find(item => item.id === callOptions?.model)
             ?? metadataFor(String(callOptions?.model ?? ''))
+          const info = withZcodePlanDefaultReasoning(selected, preference.defaultReasoningEffort)
           const activePool = await pool()
           if (activePool === undefined) throw new Error('provider disposed')
           const accounts = activePool.list({ withCredentials: true }).filter(account => account.enabled === true && loginTokenOf(account.credential, channelOf(account.credential)).length > 0)
           if (accounts.length === 0) throw Object.assign(new Error('no candidate account'), { code: 'AUTH' })
           const resolvedImages = await resolveImages(callOptions.messages ?? [], { resolveAttachments, signal: callOptions.signal })
-          const body = buildZcodePlanBody({ ...callOptions, model: info.id }, {
+          const effectiveEffort = callOptions?.reasoningEffort ?? info.reasoning?.defaultEffort ?? info.defaultReasoningLevel
+          const body = buildZcodePlanBody({ ...callOptions, model: info.id, reasoningEffort: effectiveEffort }, {
             supportsImages: info.supportsImage !== false,
             resolvedImages,
             maxTokens: callOptions.maxTokens,
+            responseDetail: preference.responseDetail,
             onDrop: type => log(`[zcode-plan] normalized history dropped ${type}`),
           })
           const payload = JSON.stringify(body)

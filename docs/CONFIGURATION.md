@@ -9,7 +9,20 @@
 }
 ```
 
-在插件行里它位于 `config` 字段下。通常建议通过 Zcodivity 设置中的 AutoClaw / ZCode Start Plan 页签修改对应配置；手动编辑时请保留嵌套结构。两个子树都可省略，空对象解析为各自上游默认值。顶层只允许 `autoclaw`、`zcode`；任何旧的原版平铺字段都会被拒绝并提示放到对应子树。ZCode Plan（官方付费套餐）没有独立配置项、独立凭据或独立账号池：它的状态只读官方 ZCode 的本机缓存，模型选择单独保存在 `zcode` 数据目录下的 `zcode-plan-selection.json`，付费适配器复用现有账号池中已识别的付费账号，不能加入 Start Plan 免费账号池。
+在插件行里它位于 `config` 字段下。通常建议通过 Zcodivity 设置中的 AutoClaw / ZCode Plan / ZCode Start Plan 页签修改对应配置；手动编辑时请保留嵌套结构。两个子树都可省略，空对象解析为各自上游默认值。顶层只允许 `autoclaw`、`zcode`；任何旧的原版平铺字段都会被拒绝并提示放到对应子树。ZCode Plan（官方付费套餐）没有独立配置项、独立凭据或独立账号池：它的状态只读官方 ZCode 的本机缓存，模型选择单独保存在 `zcode` 数据目录下的 `zcode-plan-selection.json`，付费适配器复用现有账号池中已识别的付费账号，不能加入 Start Plan 免费账号池。
+
+## ZCode Plan 偏好与 DSH 默认模型（v1.6.0）
+
+ZCode Plan 页的「默认选择与回答偏好」**不写入**插件的 `autoclaw` / `zcode` 配置子树。两个本地偏好保存在插件 ZCode 数据目录下的 `zcode-plan-preferences.json`，版本为 `1`；推荐通过面板保存，不建议手动编辑。文件不存在、JSON 损坏、超过 16KB、未知版本或字段值非法时读取回退中性默认，不会中断面板或模型请求；写入则先校验并在同目录临时文件落盘后替换，显式保存后由服务端回读。
+
+| 偏好 | 可选值 | 中性默认 | 实际行为 |
+| --- | --- | --- | --- |
+| `defaultReasoningEffort` | `"auto"`、`"low"`、`"high"`、`"max"` | `"auto"` | 仅当已保存模型目录声明支持该档位时才将其作为模型默认推理等级；`auto`、不支持或读取异常时回退模型自身默认。用户在输入框显式选档始终优先。修改偏好不会改写 DSH 全局默认模型 |
+| `responseDetail` | `"model"`、`"concise"`、`"balanced"`、`"detailed"` | `"model"` | `model` 不追加内容；其它档位为 ZCode Plan 请求的 system 追加「先结论/详略按需要」的指令，并注明不覆盖用户明确要求。它是提示词偏好，不是原生 `verbosity` 参数，也不更改 `max_tokens` |
+
+`POST /api/zcode-plan/preferences` 只接受上述两个字段，保存成功才返回回读后的偏好；读取为 `GET /api/zcode-plan/preferences`。两个路由以及下面的默认模型写操作都要求已认证的 DSH 会话。
+
+**「设为默认」修改的是宿主 DSH 的默认模型选择**：`POST /api/zcode-plan/default-model` 的 `{ "model": "<已保存的 zcode-plan 模型 id>" }` 通过宿主 `llm.defaultModel` 服务写入 `provider: "zcode-plan"` 与对应模型，并回读确认。模型必须仍在 ZCode Plan 已选并已注册的目录中；不会为其它供应商设置默认模型，也不修改其模型目录。`{ "action": "reset" }` 通过宿主配置编辑器清理本插件对默认模型的覆盖并回读继承状态，恢复到宿主内置/原有效默认；它不是其它插件旧值的通用备份。宿主未提供相应服务或不能成功回读时界面显示不可用/失败，不伪造成功。默认模型属于宿主共享偏好，不是本插件配置文件里第三个字段，也不会由 Start Plan 或 AutoClaw 请求读取这两个偏好。
 
 ## AutoClaw 子树（volatile 热更新）
 

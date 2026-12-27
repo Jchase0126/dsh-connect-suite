@@ -18,6 +18,7 @@ import { Config } from './src/config.js'
 import { isVolatile } from './src/volatile.js'
 import { makeZcodePlanRoutes } from './src/zcode-plan.js'
 import { createZcodePlanProvider } from './src/zcode-plan-provider.js'
+import { createZcodePlanDefaultModel } from './src/zcode-plan-defaults.js'
 
 export {
   Config,
@@ -172,15 +173,22 @@ export function apply(ctx, config) {
       ctx.inject(['webServer'], webCtx => {
         if (!webCtx || !webCtx.webServer || typeof webCtx.webServer.register !== 'function') return
         const dataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
+        const refreshPlanModels = () => {
+          // Saving models or preferences changes advertised metadata/defaults.
+          // `replace` announces the topology change, and the standard
+          // models-updated event makes every connected client reload it live.
+          try { planAdapterHandle?.replace?.([planProvider.provider]) } catch { /* older hosts refresh on next open */ }
+          try { ctx.emit?.('llm/models-updated', planProvider.provider) } catch { /* notification must not fail the save */ }
+        }
+        const defaultModel = createZcodePlanDefaultModel({
+          resolveService: () => typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : undefined,
+          resolveEditor: () => typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined,
+        })
         for (const route of makeZcodePlanRoutes({
           dataDir,
-          onSelectionSaved: () => {
-            // Saving the selection changes the provider's advertised catalogue.
-            // `replace` announces the topology change, and the standard
-            // models-updated event makes every connected client reload it live.
-            try { planAdapterHandle?.replace?.([planProvider.provider]) } catch { /* older hosts refresh on next open */ }
-            try { ctx.emit?.('llm/models-updated', planProvider.provider) } catch { /* notification must not fail the save */ }
-          },
+          defaultModel,
+          onSelectionSaved: refreshPlanModels,
+          onPreferencesSaved: refreshPlanModels,
         })) {
           const undo = webCtx.webServer.register(route)
           if (typeof undo === 'function') cleanups.push({ label: 'zcode-plan-route', dispose: undo })

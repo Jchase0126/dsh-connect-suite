@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chooseZcodeApiKey, chooseCodingPlanProject, createZcodePlanProvider, ZCODE_PLAN_PROVIDER } from '../src/zcode-plan-provider.js'
+import { chooseZcodeApiKey, chooseCodingPlanProject, createZcodePlanProvider, withZcodePlanDefaultReasoning, ZCODE_PLAN_PROVIDER } from '../src/zcode-plan-provider.js'
 
 const credential = {
   login_channel: 'bigmodel',
@@ -8,6 +8,8 @@ const credential = {
   zcode_jwt: 'gift-secret-must-not-be-used',
 }
 const accounts = [{ id: 'acc-1', nickname: 'paid-account', enabled: true, credential }]
+// Existing protocol tests exercise the neutral auto/model preferences; readings from the user's real profile are never allowed.
+const neutralPreferences = async () => ({ defaultReasoningEffort: 'auto', responseDetail: 'model' })
 
 function sseResponse(text = 'hello paid plan') {
   const events = [
@@ -73,6 +75,7 @@ test('ZCode Plan 使用平台登录凭据换官方项目令牌，并直连 Anthr
     accounts,
     readSelection: async () => ['GLM-5.4', 'GLM-5.3-Flash', 'UNKNOWN-MODEL'],
     fetchImpl: mock.fetchImpl,
+    readPreferences: neutralPreferences,
   })
   try {
     assert.deepEqual(service.adapter.providerInfo(), { id: 'zcode-plan', name: 'ZCode Plan（官方付费 Coding Plan）' })
@@ -124,7 +127,7 @@ test('ZCode Plan 选择为空时隐藏 provider；Z.AI 使用 api.z.ai 与 zai �
   let selection = []
   const mock = metadataFetch()
   const zai = { id: 'acc-zai', enabled: true, credential: { login_channel: 'zai', zai_access_token: 'zai-login', bigmodel_access_token: 'wrong-token' } }
-  const service = createZcodePlanProvider({ accounts: [zai], readSelection: async () => selection, fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts: [zai], readSelection: async () => selection, fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     assert.deepEqual(await service.adapter.listModels(ZCODE_PLAN_PROVIDER), [])
     selection = ['GLM-5.3']
@@ -140,7 +143,7 @@ test('ZCode Plan 选择为空时隐藏 provider；Z.AI 使用 api.z.ai 与 zai �
 
 test('ZCode Plan 请求被拒转成脱敏终止 chunk，不泄露上游正文或令牌', async () => {
   const mock = metadataFetch({ messagesStatus: 400 })
-  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     const chunks = await collect(service.adapter)
     const serialized = JSON.stringify(chunks)
@@ -161,7 +164,7 @@ test('ZCode Plan 保留具体 HTTP 错误文案：413 提示压缩上下文，42
     [403, /未获付费套餐授权或凭据已失效/, 'AUTH'],
   ]) {
     const mock = metadataFetch({ messagesStatus: status })
-    const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+    const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
     try {
       const chunks = await collect(service.adapter)
       const finish = chunks.at(-1)
@@ -183,7 +186,7 @@ test('ZCode Plan 将真实 1261 拒绝归为上下文超限，不换账号重试
   })
   const mock = metadataFetch({ messagesStatus: 400, messagesFailure: upstream })
   const second = { ...accounts[0], id: 'acc-2', nickname: 'paid-account-2' }
-  const service = createZcodePlanProvider({ accounts: [...accounts, second], readSelection: async () => ['GLM-5.3-Flash'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts: [...accounts, second], readSelection: async () => ['GLM-5.3-Flash'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     const chunks = await collect(service.adapter, 'GLM-5.3-Flash')
     const finish = chunks.at(-1)
@@ -202,7 +205,7 @@ test('ZCode Plan 将真实 1261 拒绝归为上下文超限，不换账号重试
 
 test('ZCode Plan 发送真实 DSH 角色与工具历史，不混入 Start Plan 的 CLI 注入', async () => {
   const mock = metadataFetch()
-  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     await collect(service.adapter, 'GLM-5.4', {
       system: 'caller system override',
@@ -237,7 +240,7 @@ test('ZCode Plan 对无 retry-after 的 502 同账号重试一次成功后不再
         : sseResponse('recovered')
     },
   })
-  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     const chunks = await collect(service.adapter)
     assert.equal(messageAttempts, 2)
@@ -256,7 +259,7 @@ test('ZCode Plan 流内错误脱敏并退出，不返回上游原始错误正文
     ['error', { type: 'error', error: { type: 'rate_limit_error', message: 'upstream detail with project-secret' } }],
   ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
   const mock = metadataFetch({ messages: () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) })
-  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     const chunks = await collect(service.adapter)
     const finish = chunks.at(-1)
@@ -272,7 +275,7 @@ test('ZCode Plan 流内错误脱敏并退出，不返回上游原始错误正文
 
 test('ZCode Plan 把相邻工具结果的用户批次排在提醒前，避免官方接口拒绝工具结果顺序', async () => {
   const mock = metadataFetch()
-  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     await collect(service.adapter, 'GLM-5.4', {
       messages: [
@@ -293,7 +296,7 @@ test('ZCode Plan 把相邻工具结果的用户批次排在提醒前，避免官
 
 test('ZCode Plan 凭据错误时所有候选都失败，返回 AUTH 而非冒充成功', async () => {
   const mock = metadataFetch({ messagesStatus: 401 })
-  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     const chunks = await collect(service.adapter)
     const finish = chunks.find(chunk => chunk.type === 'finish')
@@ -316,7 +319,7 @@ test('ZCode Plan 未输出前网络连接失败会尝试下一个付费账号，
     return mock.fetchImpl(url, init)
   }
   const second = { ...accounts[0], id: 'acc-2', nickname: 'paid-account-2' }
-  const service = createZcodePlanProvider({ accounts: [...accounts, second], readSelection: async () => ['GLM-5.4'], fetchImpl })
+  const service = createZcodePlanProvider({ accounts: [...accounts, second], readSelection: async () => ['GLM-5.4'], fetchImpl, readPreferences: neutralPreferences })
   try {
     const chunks = await collect(service.adapter)
     assert.equal(messageAttempts, 2)
@@ -334,7 +337,7 @@ test('ZCode Plan 流内 1261 同样给出标准上下文超限失败，不把它
     ['error', { type: 'error', error: { type: 'invalid_request_error', code: '1261', message: '[1261][prompt is too long] project-secret' } }],
   ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
   const mock = metadataFetch({ messages: () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) })
-  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.3-Flash'], fetchImpl: mock.fetchImpl })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.3-Flash'], fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
   try {
     const chunks = await collect(service.adapter, 'GLM-5.3-Flash')
     const finish = chunks.at(-1)
@@ -347,5 +350,87 @@ test('ZCode Plan 流内 1261 同样给出标准上下文超限失败，不把它
     assert.equal(mock.calls.filter(call => call.url.endsWith('/api/anthropic/v1/messages')).length, 1)
   } finally {
     await service.dispose()
+  }
+})
+
+test('偏好：只给支持该档位的模型改默认推理；自动/不支持/异常读取不改原对象', () => {
+  const info = { provider: 'zcode-plan', id: 'demo', reasoning: { efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'low' } }
+  const preferred = withZcodePlanDefaultReasoning(info, 'high')
+  assert.equal(preferred.reasoning.defaultEffort, 'high')
+  assert.equal(info.reasoning.defaultEffort, 'low', 'the original model metadata is not mutated')
+  assert.equal(withZcodePlanDefaultReasoning(info, 'auto'), info)
+  assert.equal(withZcodePlanDefaultReasoning(info, 'max'), info)
+  assert.equal(withZcodePlanDefaultReasoning(undefined, 'high'), undefined)
+  const raw = { id: 'demo', reasoningLevels: ['low', 'high'], defaultReasoningLevel: 'low' }
+  assert.equal(withZcodePlanDefaultReasoning(raw, 'high').defaultReasoningLevel, 'high')
+  assert.equal(withZcodePlanDefaultReasoning(raw, 'max'), raw)
+})
+
+test('偏好：默认推理进入元数据与 output_config；回答详略只追加提示；显式推理优先', async () => {
+  const mock = metadataFetch()
+  let preferences = { defaultReasoningEffort: 'high', responseDetail: 'balanced' }
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4', 'GLM-5.3-Flash'], readPreferences: async () => preferences, fetchImpl: mock.fetchImpl })
+  const sent = () => JSON.parse(mock.calls.at(-1).init.body)
+  try {
+    const listed = await service.adapter.listModels(ZCODE_PLAN_PROVIDER)
+    assert.equal(listed[0].reasoning.efforts.find(effort => effort.id === 'high') !== undefined, true)
+    assert.equal(listed[0].reasoning.defaultEffort, 'high')
+    assert.equal(listed[1].reasoning.defaultEffort, 'high')
+    assert.equal((await service.adapter.resolveModel(ZCODE_PLAN_PROVIDER, 'GLM-5.3-Flash')).reasoning.defaultEffort, 'high')
+
+    await collect(service.adapter, 'GLM-5.3-Flash')
+    let body = sent()
+    assert.equal(body.model, 'GLM-5.3-Flash')
+    assert.deepEqual(body.output_config, { effort: 'high' })
+    assert.match(body.system, /回答详略偏好/)
+    assert.match(body.system, /先给结论/)
+    assert.doesNotMatch(JSON.stringify(body), /verbosity|reasoningSummary|speed|输入预测/)
+    assert.equal(mock.calls.every(call => call.url === undefined || !call.url.includes('zcode.z.ai')), true, 'preferences never route through the gift endpoint')
+
+    await collect(service.adapter, 'GLM-5.3-Flash', { reasoningEffort: 'low', system: 'caller instructions' })
+    body = sent()
+    assert.deepEqual(body.output_config, { effort: 'low' })
+    assert.match(body.system, /^caller instructions\n\n回答详略偏好/)
+
+    preferences = { defaultReasoningEffort: 'auto', responseDetail: 'model' }
+    const neutral = await service.adapter.listModels(ZCODE_PLAN_PROVIDER)
+    assert.equal(neutral[1].reasoning.defaultEffort, 'max', 'auto restores the model’s own default')
+    await collect(service.adapter, 'GLM-5.3-Flash')
+    body = sent()
+    assert.deepEqual(body.output_config, { effort: 'max' })
+    assert.equal('system' in body, false, 'model detail preference adds no prompt')
+
+    preferences = { defaultReasoningEffort: 'high', responseDetail: 'concise' }
+    await collect(service.adapter, 'GLM-5.4')
+    body = sent()
+    assert.deepEqual(body.output_config, { effort: 'high' })
+    assert.match(body.system, /简洁|避免重复/)
+
+    preferences = { defaultReasoningEffort: 'high', responseDetail: 'detailed' }
+    await collect(service.adapter, 'GLM-5.4')
+    assert.match(sent().system, /分节或列表/)
+
+    preferences = { defaultReasoningEffort: 'high', responseDetail: 'model', extra: 'must be ignored' }
+    assert.equal((await service.adapter.listModels(ZCODE_PLAN_PROVIDER))[0].reasoning.defaultEffort, 'max', 'malformed persisted preferences fall back to auto/model')
+    await collect(service.adapter, 'GLM-5.4')
+    assert.deepEqual(sent().output_config, { effort: 'max' })
+    assert.equal('system' in sent(), false)
+  } finally {
+    await service.dispose()
+  }
+})
+
+test('偏好：实际读取异常时回退中性设置，不阻断请求', async () => {
+  const mock = metadataFetch()
+  const broken = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.3-Flash'], readPreferences: async () => { throw new Error('EACCES /private/preferences') }, fetchImpl: mock.fetchImpl })
+  try {
+    const info = await broken.adapter.resolveModel(ZCODE_PLAN_PROVIDER, 'GLM-5.3-Flash')
+    assert.equal(info.reasoning.defaultEffort, 'max')
+    await collect(broken.adapter, 'GLM-5.3-Flash')
+    const body = JSON.parse(mock.calls.at(-1).init.body)
+    assert.deepEqual(body.output_config, { effort: 'max' })
+    assert.equal('system' in body, false)
+  } finally {
+    await broken.dispose()
   }
 })

@@ -21,16 +21,16 @@
 
 当前环境实际做过以下验证（详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)）：
 
-- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **65/65 通过**（含三页签、ZCode Plan 缓存/付费模型候选选择与实时目录刷新、真实付费适配器契约/凭据交换/SSE、真实 DSH 角色与工具历史的协议转换、历史修复、图片与标准上下文超限/请求无效错误、HTTP/流式错误脱敏、网络故障转移与 502 单次重试、付费账号归类与额度进度条、Start Plan 中付费账号只显示成员卡且隐藏端点/API Keys 区块，以及既有统一设置、认证、懒加载、续期与签到回归）。
+- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **81/81 通过**（含三页签、ZCode Plan 缓存/付费模型候选选择与实时目录刷新、真实付费适配器契约/凭据交换/SSE、真实 DSH 角色与工具历史的协议转换、历史修复、图片与标准上下文超限/请求无效错误、HTTP/流式错误脱敏、网络故障转移与 502 单次重试、付费账号归类与额度进度条、Start Plan 中付费账号只显示成员卡且隐藏端点/API Keys 区块，以及既有统一设置、认证、懒加载、续期与签到回归；1.6.0 新增偏好读写/路由、默认模型控制器、偏好如何进入请求和客户端控件行为的 16 项回归）。
 - AutoClaw 相关离线回归（登录/设备标识/启动会话 + 客户端渲染与语言契约）**87/87 通过**；并用本机真实官方 AutoClaw 凭据完成一次刷新与模拟重启复用验证。
 - `npm run test:upstream:zcode`：ZCode 上游离线回归 **379/379 通过**（含实时额度、主动重置、Start Plan 预览与实际用量/到期、付费账号归类、登录后的付费账号成员卡可见性/无订阅额度展示/两步删除、官方赠送 Start Plan 活动领取模块对完整账号池可见的端到端渲染与源码回归）。
 - DSH `0.3.0` 图片请求目标契约回归：AutoClaw 与 ZCode 的图片适配器/附件解析 **101/101 通过**，使用 `maxImageBytes` 与 `imageTargetBytes`（不再发送旧 `maxBytes`）。
 - 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
 - 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
-- `npm pack` 生成 `dsh-connect-suite-1.5.8.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
+- `npm pack` 生成 `dsh-connect-suite-1.6.0.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。1.6.0 另用实际生成的浏览器组件与整合 CSS 做离线 Chromium 渲染截图检查；不是桌面窗口中实际点击验收。
 - 真实本机探测：`/api/zcode-start-plan/paid-accounts` 正确识别 1 个 BigModel 付费账号并返回其 5 小时/每周额度，响应未泄露凭据；官方公开目录实际返回 5 个付费候选模型；新适配器通过官方项目令牌真实调用 `GLM-5.4` 成功返回文本「可用」与正常 `stop`。1.5.7 另经真实付费 `GLM-5.3-Flash` 做小额工具历史协议验证：收到正常 `stop` 并准确复述模拟工具结果；一份真实 DSH 工具会话的新请求体被官方端点接受。这些不是桌面窗口中的整段旧会话续跑验收。
 
-**未在本机完成的验证：**AutoClaw 已验证一次真实本机凭据刷新和模拟重启复用，但没有在正在运行的桌面 DSH 窗口里完成全部交互式 UI 点击、真实推理请求或付费测速；ZCode Start Plan 的领取仍以离线契约与只读探测为准，未实际消耗活动资格或设备 captcha 执行领取。ZCode Plan 已通过同一适配器真实调用官方付费通道；1.5.7 的小额付费验证与真实会话重放不等同于在重启后的桌面 DSH 内手动完成整段旧会话续跑，超长历史仍会被官方以 1261 拒绝并需要新开会话或压缩。1.5.8 的登录后成员卡、隐藏端点/API Keys 已验证生成物、源码、组件渲染和回归测试，但没有在重启后的桌面窗口里点击验收；面板隐藏入口不删除后端配置/接口。1.5.6 的目录即时刷新和赠送活动领取模块的历史验证保持不变。桌面 DSH 需重启或重载插件后才加载 1.5.8 新模块。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+**未在本机完成的验证：**AutoClaw 已验证一次真实本机凭据刷新和模拟重启复用，但没有在正在运行的桌面 DSH 窗口里完成全部交互式 UI 点击、真实推理请求或付费测速；ZCode Start Plan 的领取仍以离线契约与只读探测为准，未实际消耗活动资格或设备 captcha 执行领取。ZCode Plan 已通过同一适配器真实调用官方付费通道；1.5.7 的小额付费验证与真实会话重放不等同于在重启后的桌面 DSH 内手动完成整段旧会话续跑，超长历史仍会被官方以 1261 拒绝并需要新开会话或压缩。1.5.8 的登录后成员卡、隐藏端点/API Keys 已验证生成物、源码、组件渲染和回归测试，但没有在重启后的桌面窗口里点击验收；面板隐藏入口不删除后端配置/接口。1.6.0 的默认模型写入/恢复、新推理默认与回答详略仅完成控制器、路由、协议与组件离线验证，并与本机宿主接口源码核对；没有在重启后的桌面窗口实际点击、改写默认模型或发送新的真实偏好推理请求。1.5.6 的目录即时刷新和赠送活动领取模块的历史验证保持不变。桌面 DSH 需重启或重载插件后才加载 1.6.0 新模块。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
 ## 安装
 
@@ -54,10 +54,10 @@ dsh plugin --profile <你的profile> add github:Jchase0126/dsh-connect-suite
 
 **B. 从 Release 的 `.tgz` 安装（适合桌面 GUI）**
 
-从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.5.8.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
+从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.6.0.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
 
 ```bash
-dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.5.8.tgz
+dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.6.0.tgz
 ```
 
 **C. 从源码目录安装（推荐给后续迭代）**
@@ -96,9 +96,15 @@ dsh plugin --profile <你的profile> add .
 2. 这是**官方付费 Coding Plan**，不是 Start Plan 的赠送额度；不读取或解密 `credentials.json`，不显示令牌、密文或本机路径，不参与 Start Plan 的免费账号池、领取或统一选号，也不会把付费套餐余额汇总进 Start Plan 的剩余额度。
 3. 页面同时从当前账号池的额度响应归类付费账号：带 `CREDIT_LIMIT` 的 5 小时/每周窗口归入本页，并从 ZCode Start Plan 的订阅额度展示和免费选号中排除；登录成功的付费账号记录不会消失，在 Start Plan 仅显示为不带额度/选号开关的轻量成员卡。归类失败或类型未知的账号保守留在 Start Plan 的普通账号卡。该归类只是只读额度判断，不修改账号凭据或池归属。
 4. 读取官方公开客户端配置中的付费 Coding Plan 模型候选，勾选并点击“保存已选模型”，选择会写入插件自己的 `~/.dsh/zcode-start-plan/zcode-plan-selection.json`；不会改动 Start Plan 的免费模型选择。保存后宿主模型选择器刷新，选中 `ZCode Plan` 分组的模型即可在本插件内直接调用官方付费通道（`src/zcode-plan-provider.js`），**不消耗 Start Plan 赠送额度**。
-5. 付费适配器的调用路径：使用已归入付费的启用账号的平台业务凭据 → 查询官方默认机构/项目与 `zcode-api-key` → 换取短期 Coding Plan 项目令牌（按账号缓存）→ 调用对应渠道（BigModel `open.bigmodel.cn` / Z.AI `api.z.ai`）的官方 Anthropic 兼容 `/api/anthropic/v1/messages`。账号池凭据仍只在本机使用；模型请求失败时以脱敏的终止错误返回，不输出登录令牌、项目令牌或上游响应正文。
-6. **真实对话兼容（1.5.7）：**请求会保留官方付费通道所需的顶层 system 与 user/assistant 工具轮次，把真实 DSH 的 `role: tool` 结果、工具调用、图片及后续提醒转换成对应格式，不混入 Start Plan 的 CLI 提示。上下文超限返回 `CONTEXT_WINDOW_EXCEEDED`，其他请求参数/格式拒绝返回 `INVALID_REQUEST`；修好的是协议转换和错误诊断，不会扩大模型窗口，也不会自动压缩旧历史。超长会话请新开会话，已输出后的断流不会自动重放工具调用。
-7. **限制：**这是本插件独立实现的社区适配器，不是 ZCode 官方发行版；不读取或解密官方 `credentials.json`，不保证所有模型、图片/推理参数或账号状态都受支持，实际可用性仍以官方套餐、账号与目录为准。官方状态缓存“尚未包含此套餐”不等于真实未订阅。若模型调用失败，请先在 ZCode Plan 页核对付费账号状态与模型选择；详见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+5. **默认选择与回答偏好（1.6.0）：**页内“默认选择与回答偏好”只显示 ZCode Plan 真正支持的三个设置：
+   - **DSH 默认模型**：只列已保存的 ZCode Plan 模型。「设为默认」调用宿主默认模型服务写入 `provider: zcode-plan` 与所选模型并回读确认，不修改其它供应商的模型目录或设置；「恢复 DSH 内置默认」通过宿主配置编辑器移除本插件的默认覆盖并回读，不提供或伪造无法验证的恢复操作。若保存的模型被移出目录，界面提示重新启用或恢复默认；保存失败/宿主不提供该服务时显示错误或不可用，不会乐观显示成功。
+   - **默认推理等级**：`自动 / 低 / 高 / 最高`。仅当模型目录声明支持该档位时才将其设为默认；自动、当前模型不支持或读取异常时回退到模型自身默认，不伪造能力。输入框显式选择的推理档位始终优先，不改写 DSH 全局默认模型。
+   - **回答详略**：`跟随模型 / 简洁 / 均衡 / 详细`。跟随模型不追加提示；其它档位只在 ZCode Plan 的 system 中追加“不覆盖用户明确要求”的详略提示。它是提示词偏好，**不是上游原生 verbosity / 输出长度参数**，具体详略仍由模型遵循程度决定。
+   - 两个选项保存在插件数据目录下的 `zcode-plan-preferences.json`，与已选模型、DSH 默认模型、Start Plan 账号池互不混用；缺失/损坏文件或未知值回退中性默认，显式保存采用校验、原子写入和服务端回读。偏好只属于 `zcode-plan` 付费通道，不影响 AutoClaw 或 Start Plan。
+6. **本版未照搬的截图选项：**标准/高速速度切换、输入框模型菜单开关、输入栏速度显示方式、输入预测 Beta、推理摘要档位、原生输出详略等没有加入。它们不属于当前适配器可真实控制的能力：前几项属于 DSH 宿主输入区或截图中参考插件的供应商特性，原生推理摘要/输出详略需要官方接口明确支持；仅放一个按钮不会真实生效，因此不展示。详见 [CHANGELOG.md](CHANGELOG.md) 的 1.6.0 边界与 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+7. 付费适配器的调用路径：使用已归入付费的启用账号的平台业务凭据 → 查询官方默认机构/项目与 `zcode-api-key` → 换取短期 Coding Plan 项目令牌（按账号缓存）→ 调用对应渠道（BigModel `open.bigmodel.cn` / Z.AI `api.z.ai`）的官方 Anthropic 兼容 `/api/anthropic/v1/messages`。账号池凭据仍只在本机使用；模型请求失败时以脱敏的终止错误返回，不输出登录令牌、项目令牌或上游响应正文。
+8. **真实对话兼容（1.5.7）：**请求会保留官方付费通道所需的顶层 system 与 user/assistant 工具轮次，把真实 DSH 的 `role: tool` 结果、工具调用、图片及后续提醒转换成对应格式，不混入 Start Plan 的 CLI 提示。上下文超限返回 `CONTEXT_WINDOW_EXCEEDED`，其他请求参数/格式拒绝返回 `INVALID_REQUEST`；修好的是协议转换和错误诊断，不会扩大模型窗口，也不会自动压缩旧历史。超长会话请新开会话，已输出后的断流不会自动重放工具调用。
+9. **限制：**这是本插件独立实现的社区适配器，不是 ZCode 官方发行版；不读取或解密官方 `credentials.json`，不保证所有模型、图片/推理参数或账号状态都受支持，实际可用性仍以官方套餐、账号与目录为准。官方状态缓存“尚未包含此套餐”不等于真实未订阅。若模型调用失败，请先在 ZCode Plan 页核对付费账号状态与模型选择；详见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
 ### ZCode Start Plan（官方赠送额度）
 

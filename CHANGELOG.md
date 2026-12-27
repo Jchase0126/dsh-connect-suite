@@ -2,6 +2,29 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.0] — 2026-12-27
+
+### ZCode Plan：默认选择与回答偏好
+
+- **DSH 默认模型**：ZCode Plan 页新增「默认选择与回答偏好」，只对已经勾选并保存的 ZCode Plan 模型提供「设为默认」。操作使用宿主默认模型服务的真实选择入口，写入 `provider: zcode-plan` 和模型 ID，并在写入后回读当前默认确认；失败不会乐观显示已保存。可显式「恢复 DSH 内置默认」，通过宿主配置编辑器移除本插件的默认模型覆盖并回读结果；宿主缺少可验证入口或模型不再已保存时给出提示，不会改动其它供应商的模型配置。
+- **默认推理等级**：可选自动、低、高、最高（`auto` / `low` / `high` / `max`）。仅当当前 ZCode Plan 模型目录声明支持所选档位时才将其设为默认；自动、不支持或元数据异常时保留模型自身默认。输入框或调用显式指定的推理档位仍然优先；本项不改写全局 DSH 默认模型，也不为不支持的模型伪造参数。
+- **回答详略**：可选跟随模型、简洁、均衡、详细（`model` / `concise` / `balanced` / `detailed`）。跟随模型不追加提示；其余三档只在 ZCode Plan 请求的 system 中追加详略偏好，并明确不覆盖用户的具体要求。它是提示词偏好，**不是原生输出长度参数**，不能保证上游逐字遵循。
+- **独立持久化与失败隔离**：两个偏好保存在插件自己的 `zcode-plan-preferences.json`（与模型选择分开，原子写入；文件缺失、损坏、超限或非法值回退中性默认，不阻断模型调用）。偏好读写坚持宿主会话鉴权、严格校验和服务器回读；显式保存前显示未保存状态，保存/加载期间禁用编辑。偏好写入并通知刷新失败不会伪装成功；旧宿主不提供默认模型服务时只显示不可用，不修改任何配置。
+
+### 本次边界
+
+- 参考的是用户提供的设置界面截图。本次只实现能在 ZCode Plan 中真实生效的三类偏好；没有照搬或放置无效控件：不增加「速度（标准/高速）」、输入框模型菜单开关、输入栏速度显示方式、输入预测 Beta、推理摘要档位、原生输出详略参数。它们涉及 DSH 宿主输入区/原生模型能力或截图中插件的供应商特性，不是套个开关就有实际效果。
+- 新增 `src/zcode-plan-preferences.js`、`src/zcode-plan-defaults.js` 及对应测试，调整 `src/zcode-plan-provider.js`、`src/zcode-plan-wire.js`、`src/zcode-plan.js`、`src/client-shell.js` 与根 `index.js` 的接线。AutoClaw 与 ZCode Start Plan 的功能和账号池未改。
+
+### 验证
+
+- `npm run verify`：**81/81 通过**（原 65 项 + 16 项新回归），`node --check` 与生成物一致性通过。
+- `npm run test:upstream:zcode`：**379/379 通过**。
+- `npm run build:client` 重建 `client.js`（319378 字节）；用实际生成的客户端组件、实际整合 CSS 做离线 Chromium 截图，确认暗色面板在 760px 宽下标题、默认模型操作、推理等级分段、回答详略分段与保存区可读且不溢出。
+- `npm pack` 生成 `dist/dsh-connect-suite-1.6.0.tgz`。
+
+**未验收与边界：**本轮为离线回归、真实本机宿主接口契约核对与离线渲染预览，没有在重启后的桌面 DSH 中实际点击新控件、修改你的默认模型或发送新的真实付费请求。运行中的桌面端需重启/重新加载插件后才会加载 1.6.0；单刷新页面不够。回答详略是系统提示偏好，生成效果以实际模型为准。
+
 ## [1.5.8] — 2026-12-27
 
 ### 登录后的账号可见，同时不把订阅额度混入 Start Plan

@@ -109,6 +109,27 @@ test('付费请求体不包含 Start Plan CLI 身份注入；无输入字段时�
   assert.equal(minimal.max_tokens, 32768)
 })
 
+test('回答详略仅通过 system 提示追加，保留宿主/历史系统文本；跟随模型不更改请求，不用原生参数伪装', () => {
+  const options = {
+    model: 'GLM-5.3-Flash',
+    reasoningEffort: 'high',
+    messages: [{ role: 'system', content: 'DSH system snapshot' }, { role: 'user', content: '解释这个错误' }],
+  }
+  const neutral = buildZcodePlanBody(options, { responseDetail: 'model' })
+  assert.equal(neutral.system, 'DSH system snapshot')
+  assert.deepEqual(neutral.output_config, { effort: 'high' })
+  for (const detail of ['concise', 'balanced', 'detailed']) {
+    const body = buildZcodePlanBody(options, { responseDetail: detail })
+    assert.match(body.system, /^DSH system snapshot\n\n回答详略偏好：当用户没有明确要求详略或固定格式时/)
+    assert.doesNotMatch(body.system, /You are ZCode|Start Plan|Current date/)
+    assert.deepEqual({ ...body, system: neutral.system }, neutral)
+    assert.equal(JSON.stringify(body).includes('verbosity'), false)
+  }
+  const caller = buildZcodePlanBody({ ...options, system: 'caller first' }, { responseDetail: 'concise' })
+  assert.match(caller.system, /^caller first\n\nDSH system snapshot\n\n回答详略偏好/)
+  assert.equal(buildZcodePlanBody({ model: 'GLM-5.3-Flash' }, { responseDetail: 'unknown-future-value' }).system, undefined, 'unknown detail values produce no prompt add-on')
+})
+
 test('图片引用按附件字节转换或在缺失/不支持时给出可读占位', () => {
   const attachment = { attachmentId: 'att-123', mediaType: 'image/webp' }
   const messages = [{

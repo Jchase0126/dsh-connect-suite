@@ -5,8 +5,10 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { apply } from '../index.js'
 import {
+  ZCODE_PLAN_DEFAULT_MODEL_PATH,
   ZCODE_PLAN_MODELS_PATH,
   ZCODE_PLAN_OVERVIEW_PATH,
+  ZCODE_PLAN_PREFERENCES_PATH,
   fetchOfficialPaidModelCatalog,
   makeZcodePlanRoutes,
   projectOfficialCodingPlanCache,
@@ -244,7 +246,7 @@ test('ZCode Plan models route reads official candidates, saves selection and iso
   try {
     const catalog = { ok: true, source: '官方公开客户端模型目录（候选模型，不代表账号实时权益）', fetchedAt: 123, revision: 52, models: [{ id: 'GLM-5.4', name: 'GLM-5.4', providers: [{ provider: 'bigmodel', modes: ['individual'] }] }] }
     const routes = makeZcodePlanRoutes({ dataDir: dir.dir, fetchCatalog: async () => catalog, readOverview: async () => ({ ok: true, available: false, reason: 'official_zcode_not_detected' }) })
-    assert.deepEqual(routes.map(route => route.path), [ZCODE_PLAN_OVERVIEW_PATH, ZCODE_PLAN_MODELS_PATH])
+    assert.deepEqual(routes.map(route => route.path), [ZCODE_PLAN_OVERVIEW_PATH, ZCODE_PLAN_MODELS_PATH, ZCODE_PLAN_PREFERENCES_PATH, ZCODE_PLAN_DEFAULT_MODEL_PATH])
     const modelsRoute = routes[1]
     assert.equal(modelsRoute.auth, 'required')
     const emptyGet = makeResponse()

@@ -16,6 +16,7 @@ import {
   effortWireFields,
   imageBlockFromAttachment,
 } from '../vendor/zcode-startplan/lib/anthropic-body.js'
+import { responseDetailInstruction } from './zcode-plan-preferences.js'
 
 export const MISSING_TOOL_RESULT_TEXT = 'Tool result is unavailable in this request history.'
 
@@ -315,7 +316,7 @@ export function buildZcodePlanBody(options, settings = {}) {
     max_tokens: options.maxTokens ?? settings.maxTokens ?? 32_768,
     stream: true,
   }
-  const system = [callerSystem(options), normalized.system].filter(Boolean).join('\n\n')
+  const system = [callerSystem(options), normalized.system, responseDetailInstruction(settings.responseDetail)].filter(Boolean).join('\n\n')
   if (system.length > 0) body.system = system
   if (normalized.messages.length > 0) body.messages = normalized.messages
   const tools = convertTools(options.tools)

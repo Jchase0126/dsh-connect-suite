@@ -4866,6 +4866,25 @@ window.__ModuleLoader__.load({
         .dcs-plan-limit-label { line-height: 18px; }
         .dcs-plan-progress { width: 100%; height: 6px; border-radius: 999px; overflow: hidden; background: var(--dsw-alias-bg-layer-1); }
         .dcs-plan-progress-fill { height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary); transition: width 180ms ease; }
+        .dcs-pref-list { display: grid; gap: 10px; margin-top: 12px; }
+        .dcs-pref-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 18px; flex-wrap: wrap; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
+        .dcs-pref-info { display: grid; gap: 3px; flex: 1 1 280px; min-width: 0; }
+        .dcs-pref-label { color: var(--dsw-alias-label-primary); font-weight: 600; }
+        .dcs-pref-help { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.65; }
+        .dcs-pref-options { display: inline-flex; align-items: center; flex: none; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 3px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }
+        .dcs-pref-choice { appearance: none; min-height: 28px; margin: 0; padding: 3px 12px; border: 0; border-radius: 7px; background: transparent; box-shadow: none; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 20px; white-space: nowrap; cursor: pointer; }
+        .dcs-pref-choice:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
+        .dcs-pref-choice[aria-checked='true'] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); box-shadow: var(--dsw-shadow-lv1); font-weight: 600; }
+        .dcs-pref-choice:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+        .dcs-pref-choice:disabled { opacity: 0.55; cursor: default; }
+        .dcs-pref-default-body { flex: 1 1 100%; min-width: 0; }
+        .dcs-pref-status { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+        .dcs-pref-models { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .dcs-pref-model-button { min-height: 28px; padding: 3px 11px; font-size: 12px; }
+        .dcs-pref-model-button[data-default-current='true'] { border-color: var(--dsw-alias-brand-primary); }
+        .dcs-pref-warning { margin-top: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); font-size: 12px; line-height: 1.6; }
+        .dcs-pref-error { margin-top: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-error-primary, #e5484d); background: var(--dsw-alias-bg-layer-2); font-size: 12px; line-height: 1.6; }
+        .dcs-pref-actions { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-top: 12px; }
         /* AutoClaw owns its inner page's spacing; the shell owns the outer gutter. */
         .dcs-view > .ac-page { width: 100%; max-width: none; margin: 0; padding: 0; }
         @media (max-width: 760px) {
@@ -4876,6 +4895,8 @@ window.__ModuleLoader__.load({
           .dcs-bar { padding: 12px; }
           .dcs-mark { width: 30px; height: 30px; }
           .dcs-tab { padding: 4px 7px; font-size: 12px; }
+          .dcs-pref-row { flex-direction: column; align-items: stretch; }
+          .dcs-pref-options { align-self: flex-start; }
         }
         @media (prefers-reduced-motion: reduce) { .dcs-tab { transition: none; } .dcs-plan-progress-fill { transition: none; } }
       `
@@ -4949,6 +4970,80 @@ window.__ModuleLoader__.load({
         return body
       }
 
+      async function fetchPlanPreferences() {
+        let response
+        try {
+          response = await fetch('/api/zcode-plan/preferences', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+        } catch {
+          throw new Error('无法连接本机 DSH 服务读取 ZCode Plan 偏好设置，请确认插件已重新加载。')
+        }
+        let body = null
+        try { body = await response.json() } catch { /* handled below */ }
+        if (!response.ok || !body || body.ok !== true || !body.preferences) {
+          const reason = body && typeof body.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${response.status}`
+          throw new Error(`读取 ZCode Plan 偏好设置失败：${reason}`)
+        }
+        return body.preferences
+      }
+
+      async function savePlanPreferences(preferences) {
+        let response
+        try {
+          response = await fetch('/api/zcode-plan/preferences', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { accept: 'application/json', 'content-type': 'application/json' },
+            body: JSON.stringify(preferences),
+          })
+        } catch {
+          throw new Error('无法连接本机 DSH 服务保存偏好设置，请确认插件已重新加载。')
+        }
+        let body = null
+        try { body = await response.json() } catch { /* handled below */ }
+        if (!response.ok || !body || body.ok !== true || !body.preferences) {
+          const reason = body && typeof body.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${response.status}`
+          throw new Error(`保存 ZCode Plan 偏好设置失败：${reason}`)
+        }
+        return body.preferences
+      }
+
+      async function fetchPlanDefaultModel() {
+        let response
+        try {
+          response = await fetch('/api/zcode-plan/default-model', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+        } catch {
+          throw new Error('无法连接本机 DSH 服务读取默认模型。')
+        }
+        let body = null
+        try { body = await response.json() } catch { /* handled below */ }
+        if (!response.ok || !body || body.ok !== true || !body.status) {
+          const reason = body && typeof body.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${response.status}`
+          throw new Error(`读取 DSH 默认模型失败：${reason}`)
+        }
+        return body.status
+      }
+
+      async function applyPlanDefaultModel(action) {
+        let response
+        try {
+          response = await fetch('/api/zcode-plan/default-model', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { accept: 'application/json', 'content-type': 'application/json' },
+            body: JSON.stringify(action),
+          })
+        } catch {
+          throw new Error('无法连接本机 DSH 服务修改默认模型，请确认插件已重新加载。')
+        }
+        let body = null
+        try { body = await response.json() } catch { /* handled below */ }
+        if (!response.ok || !body || body.ok !== true || !body.status) {
+          const reason = body && typeof body.error === 'string' && body.error.length > 0 ? body.error : `HTTP ${response.status}`
+          throw new Error(`修改 DSH 默认模型失败：${reason}`)
+        }
+        return body.status
+      }
+
       function formatPlanTime(ms) {
         if (!Number.isFinite(ms) || ms <= 0) return '未知时间'
         try { return new Date(ms).toLocaleString('zh-CN', { hour12: false }) } catch { return new Date(ms).toISOString() }
@@ -4983,6 +5078,145 @@ window.__ModuleLoader__.load({
       function planLimitMeterLabel(limit) {
         const window = Number(limit?.unit) === 3 ? '5 小时额度' : Number(limit?.unit) === 6 ? '每周额度' : '额度'
         return `${window}剩余比例`
+      }
+
+      const PLAN_REASONING_CHOICES = [
+        { value: 'auto', label: '自动' },
+        { value: 'low', label: '低' },
+        { value: 'high', label: '高' },
+        { value: 'max', label: '最高' },
+      ]
+      const PLAN_DETAIL_CHOICES = [
+        { value: 'model', label: '跟随模型' },
+        { value: 'concise', label: '简洁' },
+        { value: 'balanced', label: '均衡' },
+        { value: 'detailed', label: '详细' },
+      ]
+
+      function PlanPreferenceRow(props) {
+        const { name, label, help, value, choices, disabled, onChange } = props
+        return h('div', { className: 'dcs-pref-row', 'data-plan-pref': name },
+          h('div', { className: 'dcs-pref-info' },
+            h('span', { className: 'dcs-pref-label' }, label),
+            h('span', { className: 'dcs-pref-help' }, help)
+          ),
+          h('div', { className: 'dcs-pref-options', role: 'radiogroup', 'aria-label': label },
+            choices.map(choice => h('button', {
+              key: choice.value,
+              type: 'button',
+              className: 'dcs-pref-choice',
+              role: 'radio',
+              'aria-checked': value === choice.value,
+              'data-plan-choice': `${name}:${choice.value}`,
+              disabled: disabled === true,
+              onClick: () => { if (typeof onChange === 'function') onChange(choice.value) },
+            }, choice.label))
+          )
+        )
+      }
+
+      /** Pure preference editor: every visible control maps to a persisted, effective adapter setting. */
+      function ZcodePlanPreferencesSection(props) {
+        const preferences = props.preferences && typeof props.preferences === 'object' ? props.preferences : null
+        const saved = props.savedPreferences && typeof props.savedPreferences === 'object' ? props.savedPreferences : null
+        const defaults = props.defaults && typeof props.defaults === 'object' ? props.defaults : null
+        const savedModels = Array.isArray(props.savedModels) ? props.savedModels : []
+        const loading = props.loading === true
+        const prefSaving = props.prefSaving === true
+        const defaultBusy = props.defaultBusy === true
+        const editable = preferences !== null && saved !== null && !loading && !prefSaving
+        const dirty = editable && (preferences.defaultReasoningEffort !== saved.defaultReasoningEffort || preferences.responseDetail !== saved.responseDetail)
+        const valueOf = (key, fallback) => preferences && typeof preferences[key] === 'string' ? preferences[key] : fallback
+        const change = (key, value) => {
+          if (editable && typeof props.onPreferenceChange === 'function') props.onPreferenceChange(key, value)
+        }
+        const defaultReady = defaults !== null && defaults.available === true
+        const managed = defaultReady && defaults.managed === true
+        const missingDefault = managed && !savedModels.includes(defaults.model)
+        let defaultText
+        if (defaults === null) defaultText = loading ? '正在读取 DSH 当前默认模型…' : '尚未读取 DSH 当前默认模型。'
+        else if (!defaultReady) defaultText = defaults.reason || '当前宿主未提供默认模型服务。'
+        else if (managed) defaultText = `当前默认：ZCode Plan · ${defaults.model}${defaults.reasoningEffort ? ` · 推理档位 ${defaults.reasoningEffort}` : ' · 推理档位跟随模型默认'}`
+        else defaultText = `当前默认：${defaults.provider || 'DSH 内置'} · ${defaults.model || '未设置'}（非 ZCode Plan）`
+        return h('div', { className: 'dcs-plan-section', 'data-zcode-plan-preferences': 'paid', 'data-plan-default-managed': managed ? 'true' : 'false' },
+          h('div', { className: 'dcs-plan-section-head' },
+            h('h4', { className: 'dcs-plan-section-title' }, '默认选择与回答偏好'),
+            h('span', { className: 'dcs-plan-section-hint' }, '仅作用于 ZCode Plan 付费通道')
+          ),
+          props.preferencesError
+            ? h('div', { className: 'dcs-pref-error', role: 'alert', 'data-plan-pref-state': 'error' }, String(props.preferencesError))
+            : null,
+          h('div', { className: 'dcs-pref-list' },
+            h('div', { className: 'dcs-pref-row', 'data-plan-pref': 'default-model' },
+              h('div', { className: 'dcs-pref-info' },
+                h('span', { className: 'dcs-pref-label' }, 'DSH 默认模型'),
+                h('span', { className: 'dcs-pref-help' }, '把已保存的 ZCode Plan 模型设为 DSH 全局默认；不在本页修改其它供应商的默认设置。')
+              ),
+              h('div', { className: 'dcs-pref-default-body' },
+                h('div', { className: 'dcs-pref-status', 'data-plan-default-status': managed ? 'managed' : defaultReady ? 'other' : 'unavailable' }, defaultText),
+                defaultReady && savedModels.length > 0
+                  ? h('div', { className: 'dcs-pref-models', role: 'group', 'aria-label': '将已选 ZCode Plan 模型设为 DSH 默认' },
+                      savedModels.map(id => {
+                        const current = managed && defaults.model === id
+                        return h('button', {
+                          key: id,
+                          type: 'button',
+                          className: 'dcs-plan-button dcs-pref-model-button',
+                          'data-default-model': id,
+                          'data-default-current': current ? 'true' : 'false',
+                          disabled: defaultBusy || current || (typeof props.onSelectDefault !== 'function'),
+                          onClick: () => { if (typeof props.onSelectDefault === 'function') props.onSelectDefault(id) },
+                        }, current ? `${id} · 当前默认` : `设为默认：${id}`)
+                      })
+                    )
+                  : defaultReady
+                    ? h('div', { className: 'dcs-pref-status' }, '请先在“付费套餐可选模型”中勾选并保存至少一个模型。')
+                    : null,
+                managed && defaults.resetAvailable === true
+                  ? h('div', { className: 'dcs-pref-actions' },
+                      h('button', {
+                        type: 'button', className: 'dcs-plan-button', disabled: defaultBusy,
+                        onClick: () => { if (typeof props.onResetDefault === 'function') props.onResetDefault() },
+                      }, defaultBusy ? '处理中…' : '恢复 DSH 内置默认')
+                    )
+                  : managed
+                    ? h('div', { className: 'dcs-pref-status' }, '当前宿主未提供可验证的恢复内置默认入口；仍可选择另一个已保存的 ZCode Plan 模型。')
+                    : null,
+                missingDefault
+                  ? h('div', { className: 'dcs-pref-warning', role: 'status' }, '这个默认模型已不在已保存的 ZCode Plan 模型列表中。请重新启用它，或改用其它模型 / 恢复内置默认。')
+                  : null
+              )
+            ),
+            h(PlanPreferenceRow, {
+              name: 'reasoning',
+              label: '默认推理等级',
+              help: '未在输入框手动指定档位时使用。自动跟随各模型默认；当前模型不支持所选档位时回退到模型默认。',
+              value: valueOf('defaultReasoningEffort', 'auto'),
+              choices: PLAN_REASONING_CHOICES,
+              disabled: !editable,
+              onChange: value => change('defaultReasoningEffort', value),
+            }),
+            h(PlanPreferenceRow, {
+              name: 'detail',
+              label: '回答详略',
+              help: '以系统提示偏好调整默认回答的详略，不覆盖你的明确要求。“跟随模型”不追加提示；这是提示词偏好，不是上游原生 verbosity 参数。',
+              value: valueOf('responseDetail', 'model'),
+              choices: PLAN_DETAIL_CHOICES,
+              disabled: !editable,
+              onChange: value => change('responseDetail', value),
+            }),
+            h('div', { className: 'dcs-pref-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dcs-plan-button',
+                disabled: !editable || !dirty,
+                'data-plan-save-preferences': 'true',
+                onClick: () => { if (typeof props.onSavePreferences === 'function') props.onSavePreferences() },
+              }, prefSaving ? '保存中…' : '保存偏好'),
+              h('span', { className: 'dcs-plan-section-hint' }, dirty ? '偏好已修改，尚未保存' : '偏好单独保存，不改已选模型或 DSH 默认模型。')
+            )
+          )
+        )
       }
 
       /** Pure state view so loading/empty/error/readback can be rendered and tested directly. */
@@ -5105,6 +5339,20 @@ window.__ModuleLoader__.load({
               ),
               catalog && catalog.ok === true ? h('div', { className: 'dcs-plan-meta' }, `${catalog.source || '官方公开客户端模型目录'} · 读取于 ${formatPlanTime(catalog.fetchedAt)}`) : null
             ),
+            h(ZcodePlanPreferencesSection, {
+              preferences: props.preferences,
+              savedPreferences: props.savedPreferences,
+              preferencesError: props.preferencesError,
+              loading: loading,
+              prefSaving: props.prefSaving,
+              onPreferenceChange: props.onPreferenceChange,
+              onSavePreferences: props.onSavePreferences,
+              defaults: props.defaults,
+              defaultBusy: props.defaultBusy,
+              savedModels: savedModels,
+              onSelectDefault: props.onSelectDefault,
+              onResetDefault: props.onResetDefault,
+            }),
             h('div', { className: 'dcs-plan-actions' },
               h('button', { type: 'button', className: 'dcs-plan-button', disabled: loading === true, onClick: onRefresh }, loading === true ? '读取中…' : '重新读取')
             )
@@ -5114,15 +5362,15 @@ window.__ModuleLoader__.load({
 
       function ZcodePlanPanel() {
         const [revision, setRevision] = React.useState(0)
-        const [state, setState] = React.useState({ loading: true, overview: null, catalog: null, accounts: null, accountsError: null, selectedModels: [], savedModels: [], error: null, notice: null, saving: false })
+        const [state, setState] = React.useState({ loading: true, overview: null, catalog: null, accounts: null, accountsError: null, selectedModels: [], savedModels: [], preferences: null, savedPreferences: null, preferencesError: null, defaults: null, error: null, notice: null, saving: false, prefSaving: false, defaultBusy: false })
         React.useEffect(() => {
           let active = true
           setState(previous => ({ ...previous, loading: true, error: null, notice: null }))
-          Promise.allSettled([fetchPlanOverview(), fetchPlanModels(), fetchPlanAccounts()]).then(([overviewResult, modelResult, accountsResult]) => {
+          Promise.allSettled([fetchPlanOverview(), fetchPlanModels(), fetchPlanAccounts(), fetchPlanPreferences(), fetchPlanDefaultModel()]).then(([overviewResult, modelResult, accountsResult, preferenceResult, defaultResult]) => {
             if (!active) return
             if (overviewResult.status === 'rejected') {
               const failure = overviewResult.reason
-              setState({ loading: false, overview: null, catalog: null, accounts: null, accountsError: null, selectedModels: [], savedModels: [], error: failure instanceof Error ? failure.message : String(failure), notice: null, saving: false })
+              setState({ loading: false, overview: null, catalog: null, accounts: null, accountsError: null, selectedModels: [], savedModels: [], preferences: null, savedPreferences: null, preferencesError: null, defaults: null, error: failure instanceof Error ? failure.message : String(failure), notice: null, saving: false, prefSaving: false, defaultBusy: false })
               return
             }
             const overview = overviewResult.value
@@ -5131,7 +5379,12 @@ window.__ModuleLoader__.load({
             const selectedModels = modelPayload && Array.isArray(modelPayload.selectedModels) ? modelPayload.selectedModels : []
             const accounts = accountsResult.status === 'fulfilled' ? accountsResult.value : null
             const accountsError = accountsResult.status === 'rejected' ? (accountsResult.reason instanceof Error ? accountsResult.reason.message : String(accountsResult.reason)) : null
-            setState({ loading: false, overview, catalog, accounts, accountsError, selectedModels, savedModels: selectedModels, error: null, notice: null, saving: false })
+            const preferences = preferenceResult.status === 'fulfilled' ? preferenceResult.value : null
+            const preferencesError = preferenceResult.status === 'rejected' ? (preferenceResult.reason instanceof Error ? preferenceResult.reason.message : String(preferenceResult.reason)) : null
+            const defaults = defaultResult.status === 'fulfilled'
+              ? defaultResult.value
+              : { available: false, managed: false, resetAvailable: false, reason: defaultResult.reason instanceof Error ? defaultResult.reason.message : String(defaultResult.reason) }
+            setState({ loading: false, overview, catalog, accounts, accountsError, selectedModels, savedModels: selectedModels, preferences: preferences ? { ...preferences } : null, savedPreferences: preferences ? { ...preferences } : null, preferencesError, defaults, error: null, notice: null, saving: false, prefSaving: false, defaultBusy: false })
           })
           return () => { active = false }
         }, [revision])
@@ -5151,6 +5404,34 @@ window.__ModuleLoader__.load({
             setState(previous => ({ ...previous, saving: false, error: failure instanceof Error ? failure.message : String(failure) }))
           }
         }
+        const changePreference = (key, value) => {
+          setState(previous => {
+            if (!previous.preferences || !previous.savedPreferences || previous.loading || previous.prefSaving) return previous
+            if (key !== 'defaultReasoningEffort' && key !== 'responseDetail') return previous
+            return { ...previous, preferences: { ...previous.preferences, [key]: value }, preferencesError: null, error: null, notice: null }
+          })
+        }
+        const persistPreferences = async () => {
+          const draft = state.preferences
+          if (!draft || !state.savedPreferences || state.prefSaving || state.loading) return
+          setState(previous => ({ ...previous, prefSaving: true, preferencesError: null, error: null, notice: null }))
+          try {
+            const saved = await savePlanPreferences({ ...draft })
+            setState(previous => ({ ...previous, prefSaving: false, preferences: { ...saved }, savedPreferences: { ...saved }, preferencesError: null, notice: '已保存 ZCode Plan 推理与回答偏好；从下一次请求生效，显式指定的推理等级仍然优先。' }))
+          } catch (failure) {
+            setState(previous => ({ ...previous, prefSaving: false, preferencesError: failure instanceof Error ? failure.message : String(failure) }))
+          }
+        }
+        const applyDefault = async (action, message) => {
+          if (state.defaultBusy || state.loading) return
+          setState(previous => ({ ...previous, defaultBusy: true, error: null, notice: null }))
+          try {
+            const status = await applyPlanDefaultModel(action)
+            setState(previous => ({ ...previous, defaultBusy: false, defaults: status, notice: message }))
+          } catch (failure) {
+            setState(previous => ({ ...previous, defaultBusy: false, error: failure instanceof Error ? failure.message : String(failure) }))
+          }
+        }
         return h(ZcodePlanContent, {
           overview: state.overview,
           catalog: state.catalog,
@@ -5158,12 +5439,22 @@ window.__ModuleLoader__.load({
           accountsError: state.accountsError,
           selectedModels: state.selectedModels,
           savedModels: state.savedModels,
+          preferences: state.preferences,
+          savedPreferences: state.savedPreferences,
+          preferencesError: state.preferencesError,
+          defaults: state.defaults,
           loading: state.loading,
           error: state.error,
           notice: state.notice,
           saving: state.saving,
+          prefSaving: state.prefSaving,
+          defaultBusy: state.defaultBusy,
           onToggleModel: toggleModel,
           onSaveModels: persistModels,
+          onPreferenceChange: changePreference,
+          onSavePreferences: persistPreferences,
+          onSelectDefault: id => applyDefault({ action: 'select', model: id }, `已将 ZCode Plan · ${id} 设为 DSH 默认模型（已回读确认）。`),
+          onResetDefault: () => applyDefault({ action: 'reset' }, '已恢复 DSH 内置默认模型（已回读确认）。'),
           onRefresh: () => setRevision(value => value + 1),
         })
       }
@@ -5297,7 +5588,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return { SETTINGS_NS, COPY, CSS, ZcodePlanContent, ZcodePlanPanel, SettingsShell, registerSettings }
+      return { SETTINGS_NS, COPY, CSS, ZcodePlanContent, ZcodePlanPreferencesSection, ZcodePlanPanel, SettingsShell, registerSettings }
     })()
 
     const __canUnifySettings = __zcode && typeof __zcode.Panel === 'function'

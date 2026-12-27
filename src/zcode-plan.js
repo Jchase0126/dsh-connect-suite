@@ -13,10 +13,17 @@ import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import {
+  normalizeZcodePlanPreferences,
+  readZcodePlanPreferences,
+  saveZcodePlanPreferences,
+} from './zcode-plan-preferences.js'
 
 export const ZCODE_PLAN_PREFIX = '/api/zcode-plan'
 export const ZCODE_PLAN_OVERVIEW_PATH = `${ZCODE_PLAN_PREFIX}/overview`
 export const ZCODE_PLAN_MODELS_PATH = `${ZCODE_PLAN_PREFIX}/models`
+export const ZCODE_PLAN_PREFERENCES_PATH = `${ZCODE_PLAN_PREFIX}/preferences`
+export const ZCODE_PLAN_DEFAULT_MODEL_PATH = `${ZCODE_PLAN_PREFIX}/default-model`
 export const OFFICIAL_CLIENT_CONFIGS_URL = 'https://zcode.z.ai/api/v1/client/configs'
 
 const MAX_CACHE_BYTES = 512 * 1024
@@ -334,8 +341,12 @@ export function makeZcodePlanRoutes(deps = {}) {
   const readSelection = typeof deps.readSelection === 'function' ? deps.readSelection : readZcodePlanSelection
   const saveSelection = typeof deps.saveSelection === 'function' ? deps.saveSelection : saveZcodePlanSelection
   const onSelectionSaved = typeof deps.onSelectionSaved === 'function' ? deps.onSelectionSaved : undefined
+  const readPreferences = typeof deps.readPreferences === 'function' ? deps.readPreferences : readZcodePlanPreferences
+  const savePreferences = typeof deps.savePreferences === 'function' ? deps.savePreferences : saveZcodePlanPreferences
+  const onPreferencesSaved = typeof deps.onPreferencesSaved === 'function' ? deps.onPreferencesSaved : undefined
+  const defaultModel = deps.defaultModel
   const fileOptions = typeof deps.dataDir === 'string' && deps.dataDir.trim() !== '' ? { dataDir: deps.dataDir } : {}
-  return [{
+  const routes = [{
     kind: 'exact',
     path: ZCODE_PLAN_OVERVIEW_PATH,
     auth: 'required',
@@ -394,5 +405,114 @@ export function makeZcodePlanRoutes(deps = {}) {
       }
       writeJson(res, 405, { ok: false, error: '模型选择接口支持 GET 与 POST' })
     },
+  }, {
+    kind: 'exact',
+    path: ZCODE_PLAN_PREFERENCES_PATH,
+    auth: 'required',
+    async handler(req, res) {
+      const method = req?.method ?? 'GET'
+      if (method === 'GET') {
+        try {
+          const normalized = normalizeZcodePlanPreferences(await readPreferences(fileOptions))
+          if (normalized === null) {
+            writeJson(res, 500, { ok: false, error: '读取 ZCode Plan 偏好设置失败：设置文件格式无效。' })
+            return
+          }
+          writeJson(res, 200, { ok: true, preferences: normalized })
+        } catch {
+          writeJson(res, 500, { ok: false, error: '读取 ZCode Plan 偏好设置失败：请检查本机配置目录。' })
+        }
+        return
+      }
+      if (method === 'POST') {
+        const contentType = String(req?.headers?.['content-type'] ?? '')
+        if (!contentType.toLowerCase().startsWith('application/json')) {
+          writeJson(res, 415, { ok: false, error: '保存偏好设置时请使用 application/json' })
+          return
+        }
+        let body
+        try { body = await readJsonBody(req) } catch { body = null }
+        const normalized = normalizeZcodePlanPreferences(body)
+        if (normalized === null) {
+          writeJson(res, 400, { ok: false, error: '偏好设置格式无效：defaultReasoningEffort 应为 auto、low、high、max；responseDetail 应为 model、concise、balanced、detailed' })
+          return
+        }
+        try {
+          const preferences = normalizeZcodePlanPreferences(await savePreferences(normalized, fileOptions))
+          if (preferences === null) throw new Error('invalid saved preferences')
+          try { onPreferencesSaved?.(preferences) } catch { /* refresh notification must not fail the save */ }
+          writeJson(res, 200, { ok: true, preferences })
+        } catch {
+          writeJson(res, 500, { ok: false, error: '保存 ZCode Plan 偏好设置失败：无法写入本机配置目录。' })
+        }
+        return
+      }
+      writeJson(res, 405, { ok: false, error: '偏好设置接口支持 GET 与 POST' })
+    },
+  }, {
+    kind: 'exact',
+    path: ZCODE_PLAN_DEFAULT_MODEL_PATH,
+    auth: 'required',
+    async handler(req, res) {
+      const method = req?.method ?? 'GET'
+      if (method === 'GET') {
+        if (!defaultModel || typeof defaultModel.status !== 'function') {
+          writeJson(res, 200, { ok: true, status: { available: false, managed: false, resetAvailable: false, reason: '当前宿主未提供默认模型服务。' } })
+          return
+        }
+        try {
+          writeJson(res, 200, { ok: true, status: await defaultModel.status() })
+        } catch {
+          writeJson(res, 500, { ok: false, error: '读取 DSH 默认模型失败，请稍后重试。' })
+        }
+        return
+      }
+      if (method !== 'POST') {
+        writeJson(res, 405, { ok: false, error: '默认模型接口支持 GET 与 POST' })
+        return
+      }
+      const contentType = String(req?.headers?.['content-type'] ?? '')
+      if (!contentType.toLowerCase().startsWith('application/json')) {
+        writeJson(res, 415, { ok: false, error: '设置默认模型时请使用 application/json' })
+        return
+      }
+      if (!defaultModel || typeof defaultModel.select !== 'function' || typeof defaultModel.reset !== 'function') {
+        writeJson(res, 503, { ok: false, error: '当前宿主未提供默认模型服务，无法修改 DSH 默认模型。' })
+        return
+      }
+      let body
+      try { body = await readJsonBody(req) } catch { body = null }
+      try {
+        let next
+        if (body?.action === 'select') {
+          if (typeof body.model !== 'string' || body.model.length === 0 || body.model.length > 80) {
+            writeJson(res, 400, { ok: false, error: '请选择要设为默认的 ZCode Plan 模型。' })
+            return
+          }
+          const selected = await readSelection(fileOptions)
+          if (!Array.isArray(selected) || !selected.includes(body.model)) {
+            writeJson(res, 400, { ok: false, error: '该模型当前未在 ZCode Plan 中启用，请先保存已选模型。' })
+            return
+          }
+          next = await defaultModel.select(body.model)
+        } else if (body?.action === 'reset') {
+          next = await defaultModel.reset()
+        } else {
+          writeJson(res, 400, { ok: false, error: '默认模型操作无效：action 应为 select 或 reset。' })
+          return
+        }
+        writeJson(res, 200, { ok: true, status: next })
+      } catch (error) {
+        const code = typeof error?.code === 'string' ? error.code : ''
+        const known = new Set(['INVALID_MODEL', 'DEFAULT_MODEL_UNAVAILABLE', 'DEFAULT_MODEL_SAVE_FAILED', 'DEFAULT_MODEL_NOT_APPLIED', 'RESET_UNAVAILABLE', 'RESET_NOT_APPLIED'])
+        if (known.has(code)) {
+          const status = code === 'INVALID_MODEL' ? 400 : code === 'DEFAULT_MODEL_UNAVAILABLE' || code === 'RESET_UNAVAILABLE' ? 409 : code === 'DEFAULT_MODEL_SAVE_FAILED' ? 500 : 409
+          writeJson(res, status, { ok: false, error: error.message })
+        } else {
+          writeJson(res, 500, { ok: false, error: '修改 DSH 默认模型失败，请稍后重试。' })
+        }
+      }
+    },
   }]
+  return routes
 }

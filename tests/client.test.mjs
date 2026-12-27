@@ -644,3 +644,130 @@ test('vendored ZCode client keeps its standalone sidebar when applied without su
   assert.equal(fake.state.slots.get('main').length, 0)
   assert.equal(fake.state.slots.get('sidebar.panellist').length, 0)
 })
+
+test('ZCode Plan 偏好面板只提供有效选项、显示未保存状态并保持加载/保存期间不可编辑', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  const flatten = tree => {
+    const out = []
+    const visit = node => {
+      if (Array.isArray(node)) { node.forEach(visit); return }
+      if (typeof node === 'string') { out.push(node); return }
+      if (node === null || node === undefined || typeof node !== 'object') return
+      out.push(node)
+      if (typeof node.type === 'function') visit(node.type(node.props))
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(tree)
+    return out
+  }
+  const changes = []
+  let saves = 0
+  const props = {
+    preferences: { defaultReasoningEffort: 'auto', responseDetail: 'model' },
+    savedPreferences: { defaultReasoningEffort: 'auto', responseDetail: 'model' },
+    defaults: { available: true, managed: false, provider: 'deepseek', model: 'deepseek-chat', resetAvailable: false },
+    savedModels: ['GLM-5.4', 'GLM-5.3-Flash'],
+    onPreferenceChange: (key, value) => changes.push([key, value]),
+    onSavePreferences: () => { saves += 1 },
+  }
+  const nodes = flatten(mod.settings.ZcodePlanPreferencesSection(props))
+  const choices = nodes.filter(node => node.props && node.props['data-plan-choice'])
+  assert.deepEqual(choices.map(node => node.props['data-plan-choice']), [
+    'reasoning:auto', 'reasoning:low', 'reasoning:high', 'reasoning:max',
+    'detail:model', 'detail:concise', 'detail:balanced', 'detail:detailed',
+  ])
+  assert.deepEqual(choices.map(node => node.children.join('')), ['自动', '低', '高', '最高', '跟随模型', '简洁', '均衡', '详细'])
+  assert.equal(choices.every(node => node.props.disabled === false && node.props.role === 'radio'), true)
+  assert.equal(choices[0].props['aria-checked'], true)
+  assert.equal(choices[4].props['aria-checked'], true)
+  choices[2].props.onClick()
+  choices[6].props.onClick()
+  assert.deepEqual(changes, [['defaultReasoningEffort', 'high'], ['responseDetail', 'balanced']])
+  const saveOf = list => list.find(node => node.props && node.props['data-plan-save-preferences'])
+  assert.equal(saveOf(nodes).props.disabled, true)
+  const dirty = flatten(mod.settings.ZcodePlanPreferencesSection({ ...props, preferences: { defaultReasoningEffort: 'high', responseDetail: 'balanced' } }))
+  assert.equal(saveOf(dirty).props.disabled, false)
+  assert.match(dirty.filter(node => typeof node === 'string').join(''), /偏好已修改，尚未保存/)
+  saveOf(dirty).props.onClick()
+  assert.equal(saves, 1)
+  const saving = flatten(mod.settings.ZcodePlanPreferencesSection({ ...props, prefSaving: true }))
+  assert.equal(saveOf(saving).props.disabled, true)
+  assert.equal(saveOf(saving).children.join(''), '保存中…')
+  assert.equal(saving.filter(node => node.props && node.props['data-plan-choice']).every(node => node.props.disabled === true), true)
+  const loading = flatten(mod.settings.ZcodePlanPreferencesSection({ ...props, loading: true }))
+  assert.equal(loading.filter(node => node.props && node.props['data-plan-choice']).every(node => node.props.disabled === true), true)
+  const broken = flatten(mod.settings.ZcodePlanPreferencesSection({ ...props, preferences: null, savedPreferences: null, preferencesError: '读取偏好失败：HTTP 500' }))
+  assert.equal(broken.filter(node => node.props && node.props['data-plan-choice']).every(node => node.props.disabled === true), true)
+  assert.equal(broken.some(node => node.props && node.props.role === 'alert' && node.children.includes('读取偏好失败：HTTP 500')), true)
+  const text = nodes.filter(node => typeof node === 'string').join('')
+  assert.match(text, /仅作用于 ZCode Plan 付费通道/)
+  assert.match(text, /不是上游原生 verbosity 参数/)
+  assert.doesNotMatch(text, /速度|闪电|输入预测|推理摘要|Beta|输出详略/)
+})
+
+test('ZCode Plan 默认模型面板仅对已保存模型提供操作，显示真实状态、回退错误和缺失模型警告', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  const flatten = tree => {
+    const out = []
+    const visit = node => {
+      if (Array.isArray(node)) { node.forEach(visit); return }
+      if (typeof node === 'string') { out.push(node); return }
+      if (node === null || node === undefined || typeof node !== 'object') return
+      out.push(node)
+      if (typeof node.type === 'function') visit(node.type(node.props))
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(tree)
+    return out
+  }
+  const selected = []
+  let resets = 0
+  const props = {
+    preferences: { defaultReasoningEffort: 'auto', responseDetail: 'model' },
+    savedPreferences: { defaultReasoningEffort: 'auto', responseDetail: 'model' },
+    defaults: { available: true, managed: true, provider: 'zcode-plan', model: 'GLM-5.4', reasoningEffort: 'max', resetAvailable: true },
+    savedModels: ['GLM-5.4', 'GLM-5.3-Flash'],
+    onSelectDefault: id => selected.push(id),
+    onResetDefault: () => { resets += 1 },
+  }
+  const render = overrides => flatten(mod.settings.ZcodePlanPreferencesSection({ ...props, ...overrides }))
+  const nodes = render({})
+  const textOf = list => list.filter(node => typeof node === 'string').join('')
+  assert.match(textOf(nodes), /当前默认：ZCode Plan · GLM-5\.4 · 推理档位 max/)
+  const modelButtons = list => list.filter(node => node.props && node.props['data-default-model'])
+  assert.equal(modelButtons(nodes).length, 2)
+  assert.equal(modelButtons(nodes)[0].props.disabled, true, 'the current model must not be selected again')
+  assert.equal(modelButtons(nodes)[0].props['data-default-current'], 'true')
+  assert.equal(modelButtons(nodes)[1].props.disabled, false)
+  modelButtons(nodes)[1].props.onClick()
+  assert.deepEqual(selected, ['GLM-5.3-Flash'])
+  const reset = nodes.find(node => node.type === 'button' && node.children.includes('恢复 DSH 内置默认'))
+  assert.ok(reset)
+  reset.props.onClick()
+  assert.equal(resets, 1)
+  const busy = render({ defaultBusy: true })
+  assert.equal(modelButtons(busy).every(node => node.props.disabled === true), true)
+  assert.equal(busy.find(node => node.type === 'button' && node.children.includes('处理中…')).props.disabled, true)
+  const gap = render({ defaults: { ...props.defaults, model: 'GLM-OLD' } })
+  assert.match(textOf(gap), /这个默认模型已不在已保存的 ZCode Plan 模型列表中/)
+  const inherited = render({ defaults: { available: true, managed: false, provider: 'deepseek', model: 'deepseek-chat' } })
+  assert.match(textOf(inherited), /当前默认：deepseek · deepseek-chat（非 ZCode Plan）/)
+  assert.equal(inherited.some(node => node.type === 'button' && node.children.includes('恢复 DSH 内置默认')), false)
+  const noReset = render({ defaults: { ...props.defaults, resetAvailable: false } })
+  assert.match(textOf(noReset), /未提供可验证的恢复内置默认入口/)
+  const fallback = render({ defaults: { available: true, managed: true, provider: 'zcode-plan', model: 'GLM-5.4', resetAvailable: false } })
+  assert.match(textOf(fallback), /推理档位跟随模型默认/)
+  const unavailable = render({ defaults: { available: false, managed: false, resetAvailable: false, reason: '当前宿主未提供默认模型服务。' } })
+  assert.match(textOf(unavailable), /当前宿主未提供默认模型服务/)
+  assert.equal(modelButtons(unavailable).length, 0)
+  const empty = render({ savedModels: [] })
+  assert.equal(modelButtons(empty).length, 0)
+  assert.match(textOf(empty), /请先在“付费套餐可选模型”中勾选并保存至少一个模型/)
+  const loading = render({ loading: true, defaults: null })
+  assert.match(textOf(loading), /正在读取 DSH 当前默认模型/)
+  const other = render({ defaults: { available: true, managed: false, provider: 'deepseek', model: 'deepseek-chat' }, savedModels: ['GLM-5.4'] })
+  modelButtons(other)[0].props.onClick()
+  assert.deepEqual(selected, ['GLM-5.3-Flash', 'GLM-5.4'])
+})
