@@ -530,6 +530,49 @@ test('ZCode Plan renders paid account quota and Start Plan excludes accounts cla
   assert.match(text, /5 小时：剩余 2000 \/ 2000（100%）/)
   assert.match(text, /每周：剩余 7859 \/ 10000（79%）/)
   assert.equal(nodes.some(node => node.props && node.props['data-plan-account'] === 'paid-1'), true)
+  const meters = nodes.filter(node => node.props && node.props.role === 'progressbar')
+  assert.equal(meters.length, 2, '每个付费额度窗口都要有进度条')
+  assert.equal(meters[0].props['aria-label'], '5 小时额度剩余比例')
+  assert.equal(meters[0].props['aria-valuenow'], 100)
+  assert.equal(meters[1].props['aria-label'], '每周额度剩余比例')
+  assert.equal(meters[1].props['aria-valuenow'], 79)
+  const fills = nodes.filter(node => node.props && node.props['data-plan-percent'] !== undefined)
+  assert.deepEqual(fills.map(node => node.props.style.width), ['100%', '79%'])
+  assert.match(source, /dcs-plan-progress-fill/)
+})
+
+test('ZCode Plan paid quota meters derive remaining percent and never invent missing data', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  const nodes = []
+  const visit = node => {
+    if (Array.isArray(node)) { node.forEach(visit); return }
+    if (node === null || node === undefined || typeof node !== 'object') return
+    nodes.push(node)
+    if (Array.isArray(node.children)) node.children.forEach(visit)
+  }
+  visit(mod.settings.ZcodePlanContent({
+    loading: false,
+    overview: null,
+    accounts: {
+      ok: true,
+      accounts: [{
+        id: 'paid-2', nickname: '测试账号', channel: 'zai', enabled: true,
+        limits: [
+          { unit: 6, usage: 100, remaining: 25 },
+          { unit: 3, usage: 10, currentValue: 4, percentage: 40 },
+          { unit: 3, usage: 10 },
+        ],
+      }],
+    },
+    onRefresh() {},
+  }))
+  const meters = nodes.filter(node => node.props && node.props.role === 'progressbar')
+  assert.deepEqual(meters.map(node => node.props['aria-valuenow']), [25, 60, undefined])
+  assert.equal(meters[2].props['aria-valuetext'], '剩余比例未知')
+  const fills = nodes.filter(node => node.props && node.props['data-plan-percent'] !== undefined)
+  assert.deepEqual(fills.map(node => node.props.style.width), ['25%', '60%', '0%'])
+  assert.deepEqual(fills.map(node => node.props['data-plan-percent']), ['25', '60', 'unknown'])
 })
 
 test('ZCode route badge registers when its optional services are available', () => {

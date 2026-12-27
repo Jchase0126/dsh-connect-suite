@@ -4719,7 +4719,11 @@ window.__ModuleLoader__.load({
         .dcs-plan-notice { margin-top: 10px; padding: 9px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }
         .dcs-plan-account { display: grid; gap: 6px; padding: 11px 13px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
         .dcs-plan-account-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-        .dcs-plan-account-limits { display: flex; gap: 8px 14px; flex-wrap: wrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+        .dcs-plan-account-limits { display: grid; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+        .dcs-plan-limit { display: grid; gap: 4px; min-width: 0; }
+        .dcs-plan-limit-label { line-height: 18px; }
+        .dcs-plan-progress { width: 100%; height: 6px; border-radius: 999px; overflow: hidden; background: var(--dsw-alias-bg-layer-1); }
+        .dcs-plan-progress-fill { height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary); transition: width 180ms ease; }
         /* AutoClaw owns its inner page's spacing; the shell owns the outer gutter. */
         .dcs-view > .ac-page { width: 100%; max-width: none; margin: 0; padding: 0; }
         @media (max-width: 760px) {
@@ -4731,7 +4735,7 @@ window.__ModuleLoader__.load({
           .dcs-mark { width: 30px; height: 30px; }
           .dcs-tab { padding: 4px 7px; font-size: 12px; }
         }
-        @media (prefers-reduced-motion: reduce) { .dcs-tab { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .dcs-tab { transition: none; } .dcs-plan-progress-fill { transition: none; } }
       `
 
       async function fetchPlanOverview() {
@@ -4818,6 +4822,27 @@ window.__ModuleLoader__.load({
         return `${window}：${amount}${percent ? `（${percent}）` : ''}${used !== null ? `，已用 ${used}` : ''}${Number.isFinite(Number(limit.nextResetTime)) && Number(limit.nextResetTime) > 0 ? `，重置 ${formatPlanTime(Number(limit.nextResetTime))}` : ''}`
       }
 
+      /** Remaining quota percentage for the meter; never invent a percentage when the source is missing. */
+      function planLimitRemainingPercent(limit) {
+        if (!limit || typeof limit !== 'object') return null
+        const clamp = value => Math.max(0, Math.min(100, value))
+        const remainingPercent = Number(limit.remainingPercent)
+        if (limit.remainingPercent !== null && limit.remainingPercent !== undefined && Number.isFinite(remainingPercent)) return Math.round(clamp(remainingPercent))
+        const remaining = Number(limit.remaining)
+        const usage = Number(limit.usage)
+        if (limit.remaining !== null && limit.remaining !== undefined && Number.isFinite(remaining) && Number.isFinite(usage) && usage > 0) return Math.round(clamp(remaining / usage * 100))
+        const usedPercent = Number(limit.percentage)
+        if (limit.percentage !== null && limit.percentage !== undefined && Number.isFinite(usedPercent)) return Math.round(clamp(100 - usedPercent))
+        const currentValue = Number(limit.currentValue)
+        if (limit.currentValue !== null && limit.currentValue !== undefined && Number.isFinite(currentValue) && Number.isFinite(usage) && usage > 0) return Math.round(clamp(100 - currentValue / usage * 100))
+        return null
+      }
+
+      function planLimitMeterLabel(limit) {
+        const window = Number(limit?.unit) === 3 ? '5 小时额度' : Number(limit?.unit) === 6 ? '每周额度' : '额度'
+        return `${window}剩余比例`
+      }
+
       /** Pure state view so loading/empty/error/readback can be rendered and tested directly. */
       function ZcodePlanContent(props) {
         const { overview, loading, error, onRefresh } = props
@@ -4877,7 +4902,26 @@ window.__ModuleLoader__.load({
                           h('span', { className: 'dcs-plan-reason' }, `${account.channel === 'zai' ? 'Z.AI' : 'BigModel'} · ${account.enabled === false ? '已停用' : '已启用'}`)
                         ),
                         h('div', { className: 'dcs-plan-account-limits' },
-                          ...(Array.isArray(account.limits) ? account.limits : []).map((limit, index) => h('span', { key: index }, formatPlanLimit(limit)))
+                          ...(Array.isArray(account.limits) ? account.limits : []).map((limit, index) => {
+                            const remainingPercent = planLimitRemainingPercent(limit)
+                            return h('div', { key: index, className: 'dcs-plan-limit', 'data-plan-limit': String(limit?.unit ?? 'unknown') },
+                              h('span', { className: 'dcs-plan-limit-label' }, formatPlanLimit(limit)),
+                              h('div', {
+                                className: 'dcs-plan-progress',
+                                role: 'progressbar',
+                                'aria-label': planLimitMeterLabel(limit),
+                                'aria-valuemin': 0,
+                                'aria-valuemax': 100,
+                                ...(remainingPercent === null
+                                  ? { 'aria-valuetext': '剩余比例未知' }
+                                  : { 'aria-valuenow': remainingPercent }),
+                              }, h('div', {
+                                className: 'dcs-plan-progress-fill',
+                                'data-plan-percent': remainingPercent === null ? 'unknown' : String(remainingPercent),
+                                style: { width: `${remainingPercent ?? 0}%` },
+                              }))
+                            )
+                          })
                         )
                       ))
                     )

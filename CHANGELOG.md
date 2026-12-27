@@ -2,6 +2,19 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.1] — 2026-12-27
+
+### 界面优化
+
+- **ZCode Plan 付费账号额度增加进度条**：5 小时额度、每周额度等每个窗口分别显示剩余比例进度条，并为读屏提供 `progressbar` 角色、剩余百分比和可访问标签；数值来源优先使用官方 `remainingPercent`，缺失时按 `remaining/usage`、`percentage` 或 `currentValue/usage` 派生，全部缺失时显示空轨道并标记“剩余比例未知”，不臆造百分比。
+- 进度条沿用宿主主题的业务主色与减少动效偏好，不改变额度数据、账号归类或 Start Plan 过滤逻辑。
+
+### 验证
+
+- `npm run build:client`、`npm run check` 通过。
+- `npm run verify`：**45/45 通过**（新增付费额度进度条、缺省比例保守处理回归）。
+- `npm pack`：生成 `dist/dsh-connect-suite-1.5.1.tgz`。
+
 ## [1.5.0] — 2026-12-27
 
 ### 新功能与修复
