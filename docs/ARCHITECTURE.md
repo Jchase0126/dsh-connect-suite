@@ -90,6 +90,7 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
 | --- | --- |
 | 保存 AutoClaw 设置 | DSH 将 `autoclaw` 子树作为 volatile 更新；AutoClaw 自己的 `loader/volatile-update` 监听器就地更新运行时/目录，ZCode 账号池不重启。 |
 | 保存 ZCode 设置 | ZCode 子树是普通值；DSH 重建整个 `connect-suite` fiber，先释放 AutoClaw，再释放 ZCode，然后用新快照重新激活两半。 |
+| 保存 ZCode Plan 已选模型 | `/api/zcode-plan/models` 成功后替换付费适配器的 provider 路由并发出 `llm/models-updated('zcode-plan')`；已加载 1.5.6 的 DSH 客户端立即重载模型目录，不需要重启宿主。 |
 | 修改插件代码（link 安装） | 需要重启 DSH，运行中的宿主仍持有旧模块。 |
 | 修改 `vendor/*/client.js` 或构建脚本 | 需要重新运行 `npm run build:client`，然后重启/刷新客户端加载新 bundle。 |
 
@@ -104,7 +105,7 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
    - `const BUNDLE_KEY = 'dsh-zcode-startplan'` → `'dsh-connect-suite'`
    这样两半的配置保存/注册都归到同一个插件行。
 4. 输出一个以 `dsh-connect-suite` 为 id 的新 loader 调用。合并后的 `apply(ctx)` 依次执行两半，记录 disposers；某一半同步抛错不会阻止另一半挂载；释放时逆序清理。工厂本身无副作用，只返回实例。
-5. 在 `src/client-shell.js` 中维护统一设置页的 React 壳：它只注册一个 `settings.section`（id `connect-suite-settings`、顺序 32、复用 AutoClaw 图标与词典机制），内部用可键盘操作的 ARIA 页签切换 **AutoClaw / ZCode Plan / ZCode Start Plan**。AutoClaw 收到 `registerSettings: false` 时不再单独占用设置分区，而是把 `ConnectionCard`、store 与本地化函数交给壳；ZCode 仅额外导出既有 `Panel`。ZCode Plan 是壳内置的独立只读组件，访问该页签时才请求 `/api/zcode-plan/overview`，从不调用 Start Plan 的账号/领取 API；首次切到 Start Plan 后才挂载其 `Panel`。已访问的页签用 `hidden` 隐藏而非卸载，以保留输入与加载状态。若 ZCode 未提供 `Panel`，整合层自动退回 AutoClaw 独立设置项。
+5. 在 `src/client-shell.js` 中维护统一设置页的 React 壳：它只注册一个 `settings.section`（id `connect-suite-settings`、顺序 32、复用 AutoClaw 图标与词典机制），内部用可键盘操作的 ARIA 页签切换 **AutoClaw / ZCode Plan / ZCode Start Plan**。AutoClaw 收到 `registerSettings: false` 时不再单独占用设置分区，而是把 `ConnectionCard`、store 与本地化函数交给壳；ZCode 仅额外导出既有 `Panel`。ZCode Plan 是壳内置的独立组件：访问该页签时才请求 `/api/zcode-plan/overview`，并可读取公开候选、保存付费模型选择，始终不调用 Start Plan 的账号或领取 API；首次切到 Start Plan 后才挂载其 `Panel`。已访问的页签用 `hidden` 隐藏而非卸载，以保留输入与加载状态。若 ZCode 未提供 `Panel`，整合层自动退回 AutoClaw 独立设置项。
 6. 加头部注释“不要手改生成物”。
 
 `--check` 模式会重新生成并与现有 `client.js` 字节比较，因此提交生成物与源一致时可作为漂移门禁。
@@ -114,9 +115,10 @@ DSH 的 loader 根据 schema vendor 和 `meta.volatile` 做结构化 diff，因�
 ### ZCode Plan 状态、账号与付费调用边界
 
 - `src/zcode-plan.js` 只读官方 `coding-plan-cache.json` 的 `entryStatus`，把 `builtin:bigmodel-coding-plan` 与 `builtin:zai-coding-plan` 投影为固定白名单字段（`status/available/reason/reasonLabel` 等）。读取失败、文件缺失、超限或格式不符统一降级为空态/状态说明，不抛敏感细节。
-- `/api/zcode-plan/overview`、`/api/zcode-plan/models` 与付费账号归类接口由 `index.js` 通过 `ctx.inject(['webServer'], ...)` 注册，由宿主 WebServer 做会话认证并独立释放；不参与 `Config`。保存模型选择后调用 `ctx.llm.emitAdaptersUpdated()` 刷新宿主目录。
+- `/api/zcode-plan/overview`、`/api/zcode-plan/models` 与付费账号归类接口由 `index.js` 通过 `ctx.inject(['webServer'], ...)` 注册，由宿主 WebServer 做会话认证并独立释放；不参与 `Config`。保存模型选择后对注册句柄调用 `replace([provider])`，再发出标准 `llm/models-updated(provider)` 事件刷新客户端目录。
 - `src/zcode-plan-provider.js` 注册新 provider `zcode-plan`。当保存的选择非空时，`listModels` 仅暴露所选官方付费目录模型；`prepareCall` / `stream` 调用官方 Anthropic 兼容通道。适配器复用现有账号池中的已启用付费账号，用平台业务登录凭据向官方换取短期 Coding Plan 项目令牌并缓存，然后直连 BigModel（`open.bigmodel.cn`）或 Z.AI（`api.z.ai`）。它不读取或解密官方 `credentials.json`，不把付费账号加入 Start Plan 免费选号池，也不消耗赠送额度。
 - 官方付费套餐与官方赠送的 Start Plan 是两种不同产品。ZCode Plan 页的套餐可用性来自官方**本机状态缓存**，不证明实时服务器权益；真实调用能力只由已选模型、付费账号与官方接口决定。Start Plan 余额投影在 `upstream-api.js` 中隔离显式付费套餐，只有缺少类型信息的旧响应退回全量聚合。付费推理失败返回脱敏终止错误，不输出上游正文或任何凭据。
+- Start Plan 面板在过滤付费账号前保存一份完整的原始账号摘要，只供“官方赠送 Start Plan · 活动抓取与领取”模块探领；余额、实时额度和免费选号仍只用过滤后的 Start Plan 账号列表。被归入 ZCode Plan 的账号会在领取模块标为“付费套餐账号”，可领取官方赠送活动，但不会进入免费模型池或消耗付费额度。
 
 ## 运行时污染控制
 

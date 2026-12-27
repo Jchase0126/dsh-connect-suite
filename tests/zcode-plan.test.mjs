@@ -15,6 +15,7 @@ import {
   readZcodePlanSelection,
   saveZcodePlanSelection,
 } from '../src/zcode-plan.js'
+import { ZCODE_PLAN_PROVIDER } from '../src/zcode-plan-provider.js'
 import { createFakeContext, tempDir, waitFor, withFetch } from './helpers.mjs'
 
 const offlineFetch = async () => { throw new Error('offline during tests') }
@@ -124,6 +125,34 @@ test('merged host registers the separate ZCode Plan route and disposes it with t
     // two routes owned by this merged host (the vendor routes use that scope).
     assert.equal(fake.state.webRoutes.some(record => record.active && [ZCODE_PLAN_OVERVIEW_PATH, '/api/autoclaw'].includes(record.route.path)), false)
   })
+})
+
+test('saving ZCode Plan models refreshes the live DSH catalogue and adapter routes', async () => {
+  const dir = tempDir('zcode-plan-live-models-')
+  const fake = createFakeContext({
+    rawConfig: { autoclaw: {}, zcode: { dataDir: dir.dir, autoClaim: { enabled: false }, statusTool: false } },
+    captureWebServer: true,
+  })
+  const refreshed = []
+  fake.ctx.on('llm/models-updated', provider => refreshed.push(provider))
+  const cleanup = apply(fake.ctx, {})
+  try {
+    await waitFor(() => fake.state.webRoutes.some(record => record.active && record.route.path === ZCODE_PLAN_MODELS_PATH), { label: 'ZCode Plan models route' })
+    const route = fake.state.webRoutes.find(record => record.active && record.route.path === ZCODE_PLAN_MODELS_PATH).route
+    const req = Readable.from([Buffer.from(JSON.stringify({ models: ['GLM-5.4', 'GLM-5.3-Flash'] }))])
+    req.method = 'POST'
+    req.headers = { 'content-type': 'application/json' }
+    const res = { writableEnded: false, destroyed: false, writeHead(status) { this.status = status }, end(text) { this.text = text; this.writableEnded = true } }
+    await route.handler(req, res)
+    assert.equal(res.status, 200)
+    assert.deepEqual(JSON.parse(res.text), { ok: true, selectedModels: ['GLM-5.4', 'GLM-5.3-Flash'] })
+    assert.deepEqual(refreshed, ['zcode-plan'])
+    assert.deepEqual(fake.state.adapterReplaces.at(-1), [ZCODE_PLAN_PROVIDER])
+  } finally {
+    await cleanup()
+    await fake.disposeEffects()
+    dir.cleanup()
+  }
 })
 
 const officialCatalogDocument = {

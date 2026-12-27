@@ -447,6 +447,40 @@ test('ClaimSection: 空账号池与有账号两次渲染，hook 数量必须一�
   assert.ok(buttons.includes('开调试端口重启'), `应出现重启按钮，实际：${buttons.join(' / ')}`)
 })
 
+test('ClaimSection: 官方赠送 Start Plan 活动模块标出付费套餐账号仍可探领', () => {
+  const panel = buildPanel()
+  const makeNode = (statefulMod) => ({
+    type: statefulMod.ClaimSection,
+    props: {
+      accounts: [{ id: 'paid-1', index: 1, nickname: '付费账号', enabled: true, paidPlanExclusive: true }],
+      busy: false,
+      captcha: { reachable: true },
+    },
+    children: [],
+  })
+  const { renderOnce } = panel.renderStateful(makeNode)
+  let tree = renderOnce()
+  const open = findAll(tree, node => node.type === 'button' && textOf(node) === '领取')[0]
+  assert.notEqual(open, undefined)
+  open.props.onClick()
+  tree = renderOnce()
+  const text = textOf(tree)
+  assert.match(text, /官方赠送 Start Plan/)
+  assert.match(text, /活动抓取与领取/)
+  assert.match(text, /付费套餐账号 · 可检查并领取官方赠送活动，不消耗付费额度/)
+  assert.equal(findAll(tree, node => node.props?.['data-paid-plan-claim'] === 'true').length, 1)
+})
+
+test('Panel: 活动领取使用过滤前的完整账号池，不复用已隐藏付费账号的展示列表', () => {
+  const src = extractFunction('Panel')
+  const preserveAt = src.indexOf("setGiftAccounts(Array.isArray(summary?.accounts)")
+  const filterAt = src.indexOf('summary.accounts = summary.accounts.filter')
+  assert.ok(preserveAt >= 0 && filterAt >= 0 && preserveAt < filterAt, '先保留完整账号池，再过滤 Start Plan 展示列表')
+  assert.match(src, /const \[giftAccounts, setGiftAccounts\] = useState\(undefined\)/)
+  assert.match(src, /paidPlanExclusive: !startPlanAccountIds\.has\(account\.id\)/)
+  assert.match(src, /h\(ClaimSection,\s*\{\s*accounts: claimAccounts/)
+})
+
 test('ClaimSection: captcha 可用时不显示重启按钮', () => {
   const panel = buildPanel()
   const tree = panel.render(

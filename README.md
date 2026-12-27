@@ -11,7 +11,7 @@
 | 接入对象 | 本机 Windows AutoClaw 桌面端已登录账号及积分 | 官方 ZCode 桌面端/CLI 的**付费 Coding Plan** 本机状态、已登录账号池中的付费账号实时额度与官方付费模型通道 | `zcode.z.ai` **官方赠送额度**的多账号池 |
 | 模型供应商 ID | `autoclaw` | `zcode-plan`（保存勾选的付费模型后出现在 DSH 模型选择器） | `zcode-start-plan` |
 | 账号与凭据 | 读取本机桌面端登录态（DPAPI + AES-GCM 解密后仅在内存使用）；到期时用官方刷新网关自动续期，并兼容 2.9 的 `access_token` 响应与稳定设备标识；刷新后的令牌仅保存在插件自有会话文件，不写回 AutoClaw 文件。也支持面板内手机/微信登录与多账号切换 | 读取本机官方 `coding-plan-cache.json` 的可用性标志；通过额度接口归类已有账号池中的付费账号；推理时使用本机账号已有的 BigModel/Z.AI 业务登录凭据换取短期官方项目令牌，**不在界面或日志输出凭据，不解密官方 `credentials.json`，不把付费账号当作赠送额度展示** | 插件自己的账号存储；支持面板内设备登录、领取额度、按到期时间或手动选号；加载时隐藏经 ZCode Plan 接口归类为付费的账号 |
-| 主要界面 | 设置 → 模型中的连接卡、会话内积分徽章或下方 dock、模型测速 | 独立页：BigModel Coding Plan（智谱）与 Z.AI Coding Plan（国际站）官方可用性、付费账号实时 5 小时/每周额度与剩余比例进度条、官方公开付费模型勾选与保存；保存后在 DSH 模型选择器选择 `ZCode Plan` 模型即可通过本插件直连官方付费通道 | 账号池面板（每账号 5 小时/每周实时额度、重置时间与主动重置只读状态、Start Plan 资格预览与实际用量/到期、赠送活动领取与余额桶）、左侧栏入口、每账号模型栏位与统一选号 |
+| 主要界面 | 设置 → 模型中的连接卡、会话内积分徽章或下方 dock、模型测速 | 独立页：BigModel Coding Plan（智谱）与 Z.AI Coding Plan（国际站）官方可用性、付费账号实时 5 小时/每周额度与剩余比例进度条、官方公开付费模型勾选与保存；保存后即时通知 DSH 刷新模型目录，在模型选择器选择 `ZCode Plan` 模型即可通过本插件直连官方付费通道 | 账号池面板（每账号 5 小时/每周实时额度、重置时间与主动重置只读状态、Start Plan 资格预览与实际用量/到期、独立“官方赠送 Start Plan”活动抓取与领取模块、余额桶）、左侧栏入口、每账号模型栏位与统一选号。领取模块使用完整账号池，因此被归入 ZCode Plan 的付费账号也可检查并领取官方赠送活动，但不会进入 Start Plan 的模型选号或余额展示 |
 | 工具与管理接口 | `autoclaw_manage` 工具；由宿主 WebServer 做会话认证的 `/api/autoclaw/*` 管理接口 | 宿主鉴权的 GET `/api/zcode-plan/overview`、`/api/zcode-plan/models`（读取候选/保存选择）、`/api/zcode-plan/accounts` 只读归类接口 | 账号池状态工具；可选本地 OpenAI 兼容端点与推理端点；`/api/zcode-start-plan/paid-accounts` 只读接口供面板排除付费账号 |
 | 上游快照 | `0.2.0`（MIT） | 本项目新增的官方通道适配层（复用 Start Plan 的凭据存储与流转换工具） | `1.0.13`（GPL-3.0-or-later） |
 
@@ -21,16 +21,16 @@
 
 当前环境实际做过以下验证（详见 [docs/VERIFICATION.md](docs/VERIFICATION.md)）：
 
-- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **50/50 通过**（含三页签、ZCode Plan 缓存/付费模型候选选择、真实付费适配器契约/凭据交换/SSE、付费账号归类与额度进度条、Start Plan 排除，以及既有统一设置、认证、懒加载、续期与签到回归）。
+- `npm run verify`：语法/生成物一致性检查通过，整合层与客户端整合测试 **55/55 通过**（含三页签、ZCode Plan 缓存/付费模型候选选择与实时目录刷新、真实付费适配器契约/凭据交换/SSE、HTTP/流式错误脱敏与 502 单次重试、工具结果顺序、付费账号归类与额度进度条、Start Plan 排除，以及既有统一设置、认证、懒加载、续期与签到回归）。
 - AutoClaw 相关离线回归（登录/设备标识/启动会话 + 客户端渲染与语言契约）**87/87 通过**；并用本机真实官方 AutoClaw 凭据完成一次刷新与模拟重启复用验证。
-- `npm run test:upstream:zcode`：ZCode 上游离线回归 **376/376 通过**（含实时额度、主动重置、Start Plan 预览与实际用量/到期、付费账号归类用例）。
+- `npm run test:upstream:zcode`：ZCode 上游离线回归 **378/378 通过**（含实时额度、主动重置、Start Plan 预览与实际用量/到期、付费账号归类、官方赠送 Start Plan 活动领取模块对完整账号池可见的端到端渲染与源码回归）。
 - DSH `0.3.0` 图片请求目标契约回归：AutoClaw 与 ZCode 的图片适配器/附件解析 **101/101 通过**，使用 `maxImageBytes` 与 `imageTargetBytes`（不再发送旧 `maxBytes`）。
 - 用 DSH `0.3.0-rc.5` 的插件加载器做投影检查：合并后的嵌套配置 schema 被接受；AutoClaw 子树保持 `volatile`，ZCode 子树为普通配置。
 - 在隔离的 DSH profile 中执行 `dsh plugin add <本地目录>`：包被登记进 bundle 列表，`--dump-config` 能解析出 `connect-suite` 行。
-- `npm pack` 生成 `dsh-connect-suite-1.5.5.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
+- `npm pack` 生成 `dsh-connect-suite-1.5.6.tgz`（`prepack` 构建与检查通过）；`1.1.0` 的 `.tgz` 曾通过发布包内容检查，`1.0.0` 的 `.tgz` 曾安装到另一隔离 DSH profile 并通过 `--dump-config` 确认可被加载器登记。
 - 真实本机探测：`/api/zcode-start-plan/paid-accounts` 正确识别 1 个 BigModel 付费账号并返回其 5 小时/每周额度，响应未泄露凭据；官方公开目录实际返回 5 个付费候选模型；新适配器通过官方项目令牌真实调用 `GLM-5.4` 成功返回文本「可用」与正常 `stop`。
 
-**未在本机完成的验证：**AutoClaw 已验证一次真实本机凭据刷新和模拟重启复用，但没有在正在运行的桌面 DSH 窗口里完成全部交互式 UI 点击、真实推理请求或付费测速；ZCode Start Plan 登录/领取仍以离线契约与只读探测为准。ZCode Plan 已通过同一适配器真实调用官方付费通道，但未在重启后的桌面 DSH 内逐项点击模型选择器；桌面 DSH 需重启或重载插件后才加载新模块。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+**未在本机完成的验证：**AutoClaw 已验证一次真实本机凭据刷新和模拟重启复用，但没有在正在运行的桌面 DSH 窗口里完成全部交互式 UI 点击、真实推理请求或付费测速；ZCode Start Plan 的领取仍以离线契约与只读探测为准，未实际消耗活动资格或设备 captcha 执行领取。ZCode Plan 已通过同一适配器真实调用官方付费通道；1.5.6 的“保存后无需重启即刷新目录”和 Start Plan 完整账号池领取模块已通过整合 host 契约测试与客户端回归，未在重启后的桌面 DSH 内完成人工点击验收。桌面 DSH 需重启或重载插件后才加载 1.5.6 新模块。已知限制与排查见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
 ## 安装
 
@@ -54,10 +54,10 @@ dsh plugin --profile <你的profile> add github:Jchase0126/dsh-connect-suite
 
 **B. 从 Release 的 `.tgz` 安装（适合桌面 GUI）**
 
-从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.5.5.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
+从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.5.6.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
 
 ```bash
-dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.5.5.tgz
+dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.5.6.tgz
 ```
 
 **C. 从源码目录安装（推荐给后续迭代）**

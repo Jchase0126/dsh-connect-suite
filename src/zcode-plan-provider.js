@@ -14,7 +14,8 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { SqliteStore, AccountPool, resolveDbFile } from '../vendor/zcode-startplan/lib/pool.js'
 import { buildUpstreamBody, resolveImages } from '../vendor/zcode-startplan/lib/anthropic-body.js'
-import { AnthropicStreamTranslator } from '../vendor/zcode-startplan/lib/stream-translator.js'
+import { AnthropicStreamTranslator, mapErrorCode } from '../vendor/zcode-startplan/lib/stream-translator.js'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readSseEvents } from '../vendor/zcode-startplan/lib/sse.js'
 import { scrubFailureChunk } from '../vendor/zcode-startplan/lib/fallback.js'
 import { ZCODE_FALLBACK_MODELS } from '../vendor/zcode-startplan/lib/upstream.js'
@@ -181,12 +182,24 @@ function toModelInfo(provider, model) {
   return info
 }
 
+// Tool results must precede any reminders in the user turn following tool_use.
+function groupToolResults(messages) {
+  for (let i = 1; i < messages.length; i++) {
+    if (!messages[i - 1].content.some(b => b.type === 'tool_use') || messages[i].role !== 'user') continue
+    let end = i + 1
+    while (messages[end]?.role === 'user') end++
+    const blocks = messages.slice(i, end).flatMap(m => m.content)
+    const results = blocks.filter(b => b.type === 'tool_result')
+    if (results.length) messages.splice(i, end - i, { role: 'user', content: [...results, ...blocks.filter(b => b.type !== 'tool_result')] })
+  }
+}
+
 function failureOf(error) {
   let code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : 'PROVIDER_ERROR'
   if (error?.name === 'AbortError' || error?.name === 'TimeoutError') code = 'ABORTED'
-  if (!['AUTH', 'QUOTA', 'ABORTED', 'PROVIDER_ERROR'].includes(code)) code = 'PROVIDER_ERROR'
+  if (!['AUTH', 'QUOTA', 'RATE_LIMIT', 'ABORTED', 'PROVIDER_ERROR'].includes(code)) code = 'PROVIDER_ERROR'
   const message = code === 'AUTH' ? 'ZCode Plan 账号未获付费套餐授权或凭据已失效，请检查账号状态后重试。'
-    : code === 'QUOTA' ? 'ZCode Plan 当前账号配额或频率受限，请稍后重试或检查套餐额度。'
+    : code === 'RATE_LIMIT' || code === 'QUOTA' ? 'ZCode Plan 当前账号配额或频率受限，请稍后重试或检查套餐额度。'
       : code === 'ABORTED' ? 'ZCode Plan 请求已取消或超时。'
         : 'ZCode Plan 上游请求失败，请稍后重试。'
   return { code, message }
@@ -281,9 +294,7 @@ export function createZcodePlanProvider(options = {}) {
       return { width: image.width, height: image.height, maxImageBytes: image.bytes, imageTargetBytes: image.bytes }
     },
     stream(callOptions) {
-      const self = this
       return (async function* () {
-        const translator = new AnthropicStreamTranslator()
         let failure
         try {
           if (callOptions?.signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' })
@@ -303,12 +314,16 @@ export function createZcodePlanProvider(options = {}) {
             resolvedImages,
             maxTokens: callOptions.maxTokens,
           })
+          groupToolResults(body.messages)
+          const payload = JSON.stringify(body)
           let lastFailure
           for (const account of accounts) {
+            const translator = new AnthropicStreamTranslator()
+            let emitted = false
             try {
               const token = await getToken(account, callOptions.signal)
               if (callOptions?.signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' })
-              const response = await fetchImpl(`${token.origin}/api/anthropic/v1/messages`, {
+              const request = () => fetchImpl(`${token.origin}/api/anthropic/v1/messages`, {
                 method: 'POST',
                 headers: {
                   authorization: `Bearer ${token.accessToken}`,
@@ -317,55 +332,69 @@ export function createZcodePlanProvider(options = {}) {
                   accept: 'text/event-stream',
                   'user-agent': `ZCode/${OFFICIAL_CLIENT_VERSION}`,
                 },
-                body: JSON.stringify(body),
+                body: payload,
                 signal: callOptions.signal,
               })
+              let response = await request()
+              if ([502, 503, 504].includes(response.status) && !response.headers?.has('retry-after')) {
+                await response.body?.cancel().catch(() => {})
+                await delay(400, undefined, { signal: callOptions.signal })
+                response = await request()
+              }
               if (!response.ok) {
                 const status = response.status
+                await response.body?.cancel().catch(() => {})
                 if (status === 401 || status === 403) tokenCache.delete(`${account.id}|${token.channel}|${fingerprint(loginTokenOf(account.credential, token.channel))}`)
                 const error = Object.assign(new Error(`upstream HTTP ${status}`), { code: status === 401 || status === 403 ? 'AUTH' : status === 429 ? 'QUOTA' : status >= 500 ? 'PROVIDER_ERROR' : 'INVALID_REQUEST' })
-                if (status === 400 || status === 404 || status === 422) throw error
                 lastFailure = failureOf(error)
-                log(`[zcode-plan] account ${account.id} unavailable (HTTP ${status}); trying next`)
+                lastFailure.message = `ZCode Plan HTTP ${status}：` + (status === 413 ? '请求过大，请压缩上下文或减少附件。' : error.code === 'INVALID_REQUEST' ? '请求被拒，请检查模型、工具历史和上下文长度。' : lastFailure.message)
+                if (error.code === 'INVALID_REQUEST') break
                 continue
               }
+              let complete = false
               for await (const event of readSseEvents(response.body)) {
-                for (const chunk of translator.push(event)) yield scrubFailureChunk(chunk)
+                if (event.data?.type === 'message_stop' || event.data?.delta?.stop_reason) complete = true
+                for (const chunk of translator.push(event)) {
+                  emitted = true
+                  yield scrubFailureChunk(chunk)
+                }
+                if (translator.error) break
               }
               if (translator.error !== undefined) {
-                log('[zcode-plan] stream reported an upstream error')
-                failure = failureOf(translator.error)
+                failure = failureOf({ code: mapErrorCode(translator.error) })
+                failure.message = '流内错误：' + failure.message
+              } else if (!complete || !emitted) {
+                failure = { code: 'PROVIDER_ERROR', message: 'ZCode Plan 响应为空或流提前中断，未自动重放工具调用。' }
               } else {
                 for (const chunk of translator.finish()) yield scrubFailureChunk(chunk)
                 return
               }
               break
             } catch (error) {
-              if (error?.code === 'INVALID_REQUEST') {
-                log(`[zcode-plan] request rejected: ${error.message}`)
-                failure = { code: 'PROVIDER_ERROR', message: 'ZCode Plan 请求被上游拒绝：请确认所选模型和参数仍受官方付费套餐支持。' }
-                break
-              }
               if (error?.name === 'AbortError' || callOptions?.signal?.aborted) {
                 failure = { code: 'ABORTED', message: 'ZCode Plan 请求已取消或超时。' }
                 break
               }
               lastFailure = failureOf(error)
-              log(`[zcode-plan] account attempt failed: ${error instanceof Error ? error.message : String(error)}`)
+              if (emitted) {
+                failure = { code: 'PROVIDER_ERROR', message: 'ZCode Plan 流式传输中断，未自动重放工具调用。' }
+                break
+              }
+              if (error instanceof TypeError) lastFailure.message = 'ZCode Plan 连接失败，请检查网络和代理设置。'
               if (error?.code !== 'AUTH' && error?.code !== 'QUOTA' && error?.code !== 'PROVIDER_ERROR') break
             }
           }
           if (failure === undefined) failure = lastFailure ?? failureOf(new Error('no paid account available'))
         } catch (error) {
-          log(`[zcode-plan] adapter failure: ${error instanceof Error ? error.message : String(error)}`)
           failure = failureOf(error)
         }
         if (failure !== undefined) {
           yield { type: 'usage', usage: { inputTokens: 0, outputTokens: 0 } }
-          yield scrubFailureChunk({ type: 'finish', reason: { kind: 'error', failure } })
+          // Only local, allowlisted descriptions reach this branch, never upstream text.
+          log(`[zcode-plan] ${failure.code}: ${failure.message}`)
+          yield { type: 'finish', reason: { kind: failure.code === 'ABORTED' ? 'aborted' : 'error', failure } }
           return
         }
-        for (const chunk of translator.finish()) yield scrubFailureChunk(chunk)
       })()
     },
   }

@@ -2951,13 +2951,13 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'zsp-row' },
-          h('span', { className: 'zsp-name' }, '赠送额度'),
+          h('span', { className: 'zsp-name' }, '官方赠送 Start Plan'),
           h(
             'span',
             { className: 'zsp-muted' },
             captchaReachable
-              ? '展开即自动探测活动（零 captcha），领取才需要 captcha'
-              : '展开即自动探测活动；日常调用模型不受影响，只有领取需要 captcha',
+              ? '活动抓取与领取：展开即自动探测官方赠送额度（零 captcha），领取才需要 captcha'
+              : '活动抓取与领取：展开即自动探测官方赠送额度；日常调用模型不受影响，只有领取需要 captcha',
           ),
           h('span', { className: 'zsp-spacer' }),
           /**
@@ -3081,6 +3081,9 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'zsp-meter', style: { flex: '1 1 auto' } },
+                  account.paidPlanExclusive === true
+                    ? h('span', { className: 'zsp-muted', 'data-paid-plan-claim': 'true' }, '付费套餐账号 · 可检查并领取官方赠送活动，不消耗付费额度')
+                    : null,
                   h('code', { className: 'zsp-plan-id' }, planId ?? '—'),
                   typeof plans[0]?.name === 'string' && plans[0].name.length > 0
                     ? h('span', { className: 'zsp-muted' }, plans[0].name)
@@ -4147,6 +4150,8 @@ window.__ModuleLoader__.load({
      */
     function Panel(props) {
       const [data, setData] = useState(undefined)
+      /** 官方赠送 Start Plan 活动探测/领取要看到完整账号池（含归类为付费套餐的账号）。 */
+      const [giftAccounts, setGiftAccounts] = useState(undefined)
       const [error, setError] = useState(undefined)
       /** 一次性成功提示（清除限流之类「做完要说一声」的操作，1.0.2）。 */
       const [notice, setNotice] = useState(undefined)
@@ -4165,6 +4170,7 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         try {
           const summary = await api('/summary')
+          setGiftAccounts(Array.isArray(summary?.accounts) ? summary.accounts.map((item) => ({ ...item })) : [])
           /**
            * 付费 Coding Plan 账号不再混入 Start Plan（赠送额度）列表。
            * 分类接口不可用或查询失败时保持原列表，避免旧宿主/上游故障让账号消失。
@@ -4328,6 +4334,15 @@ window.__ModuleLoader__.load({
       }
 
       const accounts = data !== undefined && Array.isArray(data.accounts) ? data.accounts : undefined
+      /**
+       * ZCode Plan（付费）与 ZCode Start Plan（赠送）仍严格分开展示；
+       * 但官方赠送活动的探测和领取不限制必须由「仅用赠送额度的账号」发起，
+       * 所以领取模块拿到过滤前的完整账号池，并标出自付费套餐账号。
+       */
+      const startPlanAccountIds = new Set((accounts ?? []).map((account) => account.id))
+      const claimAccounts = Array.isArray(giftAccounts)
+        ? giftAccounts.map((account) => ({ ...account, paidPlanExclusive: !startPlanAccountIds.has(account.id) }))
+        : undefined
       /** 统一选号栏位当前是否显示（关掉 = 模型列表只留每账号一栏）。 */
       const unifiedVisible = data?.unifiedModelList !== false
 
@@ -4412,7 +4427,7 @@ window.__ModuleLoader__.load({
         h(OpenAiGatewaySection, { gateway: data?.openAiGateway, busy, onChanged: () => void load() }),
         h(DistributionKeysSection, { keys: distKeys, accounts, busy, onChanged: () => void load() }),
         h(ClaimSection, {
-          accounts,
+          accounts: claimAccounts,
           busy,
           onClaimed: () => load(),
           captcha: data?.captcha,

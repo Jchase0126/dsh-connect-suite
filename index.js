@@ -147,6 +147,7 @@ export function apply(ctx, config) {
   // official Coding Plan project token and calls the official Anthropic API.
   // It never enters the Start Plan gift-quota selector.
   let planProvider
+  let planAdapterHandle
   try {
     const dataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
     planProvider = createZcodePlanProvider({
@@ -156,7 +157,10 @@ export function apply(ctx, config) {
     })
     if (typeof ctx.llm?.registerAdapter === 'function') {
       const undoPlan = ctx.llm.registerAdapter([planProvider.provider], planProvider.adapter)
-      if (typeof undoPlan === 'function') cleanups.push({ label: 'zcode-plan-adapter', dispose: undoPlan })
+      if (typeof undoPlan === 'function') {
+        planAdapterHandle = undoPlan
+        cleanups.push({ label: 'zcode-plan-adapter', dispose: undoPlan })
+      }
       planProvider.ready.catch(error => log.error('[connect-suite] ZCode Plan 账号库初始化失败（只影响付费适配器）:', error))
     }
   } catch (error) {
@@ -171,7 +175,11 @@ export function apply(ctx, config) {
         for (const route of makeZcodePlanRoutes({
           dataDir,
           onSelectionSaved: () => {
-            try { ctx.llm?.emitAdaptersUpdated?.() } catch { /* older hosts simply refresh on next open */ }
+            // Saving the selection changes the provider's advertised catalogue.
+            // `replace` announces the topology change, and the standard
+            // models-updated event makes every connected client reload it live.
+            try { planAdapterHandle?.replace?.([planProvider.provider]) } catch { /* older hosts refresh on next open */ }
+            try { ctx.emit?.('llm/models-updated', planProvider.provider) } catch { /* notification must not fail the save */ }
           },
         })) {
           const undo = webCtx.webServer.register(route)

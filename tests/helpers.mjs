@@ -29,6 +29,7 @@ export function createFakeContext({ rawConfig = {}, failAdapter = null, captureW
     listeners: new Map(),
     edits: [],
     emitUpdates: 0,
+    adapterReplaces: [],
     rawConfig: structuredClone(rawConfig),
   }
 
@@ -44,7 +45,10 @@ export function createFakeContext({ rawConfig = {}, failAdapter = null, captureW
       if (failAdapter && routes.includes(failAdapter)) throw new Error(`simulated ${failAdapter} registration failure`)
       state.adapters.push(record)
       const undo = () => { record.active = false; remove(state.adapters, record) }
-      undo.replace = nextRoutes => { record.routes = [...nextRoutes] }
+      undo.replace = nextRoutes => {
+        record.routes = [...nextRoutes]
+        state.adapterReplaces.push([...nextRoutes])
+      }
       return undo
     },
     registerConfigurableProviders(entries) {

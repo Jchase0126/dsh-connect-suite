@@ -145,8 +145,95 @@ test('ZCode Plan 请求被拒转成脱敏终止 chunk，不泄露上游正文或
     const chunks = await collect(service.adapter)
     const serialized = JSON.stringify(chunks)
     assert.match(serialized, /"kind":"error"/)
-    assert.match(serialized, /模型通道暂时不可用/)
+    assert.match(serialized, /ZCode Plan HTTP 400：请求被拒，请检查模型、工具历史和上下文长度。/)
+    assert.doesNotMatch(serialized, /模型通道暂时不可用/)
     assert.doesNotMatch(serialized, /project-secret|upstream details|login-secret/)
+  } finally {
+    await service.dispose()
+  }
+})
+
+test('ZCode Plan 保留具体 HTTP 错误文案：413 提示压缩上下文，429 归为 QUOTA 且不泄露正文', async () => {
+  for (const [status, expected, code] of [
+    [413, /请求过大，请压缩上下文或减少附件/, 'PROVIDER_ERROR'],
+    [429, /配额或频率受限/, 'QUOTA'],
+    [403, /未获付费套餐授权或凭据已失效/, 'AUTH'],
+  ]) {
+    const mock = metadataFetch({ messagesStatus: status })
+    const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+    try {
+      const chunks = await collect(service.adapter)
+      const finish = chunks.at(-1)
+      assert.equal(finish.type, 'finish')
+      assert.equal(finish.reason.kind, 'error')
+      assert.equal(finish.reason.failure.code, code)
+      assert.match(finish.reason.failure.message, expected)
+      assert.doesNotMatch(JSON.stringify(chunks), /project-secret|upstream details|login-secret/)
+    } finally {
+      await service.dispose()
+    }
+  }
+})
+
+test('ZCode Plan 对无 retry-after 的 502 同账号重试一次成功后不再重放工具结果', async () => {
+  let messageAttempts = 0
+  const mock = metadataFetch({
+    messages: () => {
+      messageAttempts += 1
+      return messageAttempts === 1
+        ? new Response('upstream gateway detail', { status: 502 })
+        : sseResponse('recovered')
+    },
+  })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  try {
+    const chunks = await collect(service.adapter)
+    assert.equal(messageAttempts, 2)
+    assert.equal(mock.calls.filter(call => call.url.endsWith('/api/anthropic/v1/messages')).length, 2)
+    assert.match(JSON.stringify(chunks), /recovered/)
+    assert.equal(chunks.at(-1).reason.kind, 'stop')
+    assert.doesNotMatch(JSON.stringify(chunks), /upstream gateway detail|模型通道暂时不可用/)
+  } finally {
+    await service.dispose()
+  }
+})
+
+test('ZCode Plan 流内错误脱敏并退出，不返回上游原始错误正文', async () => {
+  const body = [
+    ['message_start', { type: 'message_start', message: { id: 'msg_err', usage: { input_tokens: 8, output_tokens: 0 } } }],
+    ['error', { type: 'error', error: { type: 'rate_limit_error', message: 'upstream detail with project-secret' } }],
+  ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
+  const mock = metadataFetch({ messages: () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  try {
+    const chunks = await collect(service.adapter)
+    const finish = chunks.at(-1)
+    assert.equal(finish.type, 'finish')
+    assert.equal(finish.reason.kind, 'error')
+    assert.equal(finish.reason.failure.code, 'RATE_LIMIT')
+    assert.match(finish.reason.failure.message, /流内错误：ZCode Plan 当前账号配额或频率受限/)
+    assert.doesNotMatch(JSON.stringify(chunks), /project-secret|upstream detail/)
+  } finally {
+    await service.dispose()
+  }
+})
+
+test('ZCode Plan 把相邻工具结果的用户批次排在提醒前，避免官方接口拒绝工具结果顺序', async () => {
+  const mock = metadataFetch()
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  try {
+    await collect(service.adapter, 'GLM-5.4', {
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'please use a tool' }] },
+        { role: 'assistant', content: [{ type: 'tool-call', id: 'call_1', name: 'read_file', arguments: '{}' }] },
+        { role: 'user', content: [{ type: 'text', text: 'context reminder' }] },
+        { role: 'user', content: [{ type: 'tool-result', toolCallId: 'call_1', output: { type: 'text', text: 'result' } }] },
+      ],
+    })
+    const body = JSON.parse(mock.calls.find(call => call.url.endsWith('/api/anthropic/v1/messages')).init.body)
+    const batch = body.messages[2].content
+    assert.equal(batch[0].type, 'tool_result')
+    assert.equal(batch.at(-1).type, 'text')
   } finally {
     await service.dispose()
   }

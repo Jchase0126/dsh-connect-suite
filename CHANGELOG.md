@@ -2,6 +2,30 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.6] — 2026-12-27
+
+### ZCode Plan 保存后即时刷新模型目录
+
+- **修复保存模型后仍需重启 DSH 才看到变化**：`/api/zcode-plan/models` 保存成功后，整合 host 现在调用适配器注册句柄的 `replace([provider])` 并发出标准 `llm/models-updated('zcode-plan')` 事件；加载了 1.5.6 的 DSH 客户端据此立即重载模型目录。移除了对不存在的私有刷新方法的调用。
+- 付费 provider 每次 `listModels()` 都读取最新选择；空选择隐藏 provider。测试覆盖真实保存路由、更新事件和适配器路由替换。
+
+### 官方赠送 Start Plan 活动抓取与领取
+
+- **明确独立的活动领取模块**：Start Plan 页展示“官方赠送 Start Plan / 活动抓取与领取”，仍使用官方发现端点 `/api/zcode-start-plan/claimable` 探测，再经既有 `/api/zcode-start-plan/claim` 领取；展开探测不消耗 captcha，真正的领取仍只由用户点击或显式开启的自动领取触发。
+- **修复付费账号被隐藏后无法从该模块探领**：账号面板仍把付费账号从 Start Plan 的余额、额度、选号列表隐藏，但额外保留分类前完整账号池交给活动领取模块，并标出“付费套餐账号”。因此本机已归入 ZCode Plan 的账号也能检查并领取官方赠送活动，不会因此进入 Start Plan 免费模型池，也不会消耗付费套餐额度。
+
+### 付费模型调用错误与流式健壮性
+
+- **保留可操作且脱敏的错误说明**：400/413 等请求拒绝返回本地限定的具体提示（模型/工具历史/上下文长度或压缩上下文），其余错误按 `AUTH` / `QUOTA` / `RATE_LIMIT` / `PROVIDER_ERROR` 分类；不再把所有失败压成“模型通道暂时不可用”，不输出上游正文或令牌。
+- **减少可恢复失败与重复调用**：无 `retry-after` 的 502/503/504 在同一账号重试一次；429/5xx 在未输出内容前尝试下一个付费账号；开始输出后断流则终止并报错，不自动重放工具调用。流内错误映射为脱敏终止原因。
+- 规范化相邻用户消息中的 `tool_result` 顺序，并补充 HTTP 错误、流内错误、502 重试和工具结果批次回归测试。
+
+### 验证与边界
+
+- `npm run verify`：**55/55 通过**；`npm run test:upstream:zcode`：**378/378 通过**；根 `client.js` 已重建。
+- `npm pack` 生成 `dist/dsh-connect-suite-1.5.6.tgz`。
+- 没有实际执行赠送活动领取（会消耗账号资格与设备 captcha），也没有在桌面窗口中人工点击验证模型即时刷新；两者分别由既有/新增契约与渲染回归覆盖。桌面 DSH 需重启或重新加载以从旧版升级到 1.5.6；之后保存模型无需再重启。
+
 ## [1.5.5] — 2026-12-27
 
 ### ZCode Plan 官方付费通道真正接入 DSH
