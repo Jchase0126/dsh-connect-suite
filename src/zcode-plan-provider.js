@@ -13,8 +13,9 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { SqliteStore, AccountPool, resolveDbFile } from '../vendor/zcode-startplan/lib/pool.js'
-import { buildUpstreamBody, resolveImages } from '../vendor/zcode-startplan/lib/anthropic-body.js'
+import { resolveImages } from '../vendor/zcode-startplan/lib/anthropic-body.js'
 import { AnthropicStreamTranslator, mapErrorCode } from '../vendor/zcode-startplan/lib/stream-translator.js'
+import { buildZcodePlanBody, classifyZcodePlanHttpError, isContextOverflowError } from './zcode-plan-wire.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { readSseEvents } from '../vendor/zcode-startplan/lib/sse.js'
 import { scrubFailureChunk } from '../vendor/zcode-startplan/lib/fallback.js'
@@ -182,26 +183,16 @@ function toModelInfo(provider, model) {
   return info
 }
 
-// Tool results must precede any reminders in the user turn following tool_use.
-function groupToolResults(messages) {
-  for (let i = 1; i < messages.length; i++) {
-    if (!messages[i - 1].content.some(b => b.type === 'tool_use') || messages[i].role !== 'user') continue
-    let end = i + 1
-    while (messages[end]?.role === 'user') end++
-    const blocks = messages.slice(i, end).flatMap(m => m.content)
-    const results = blocks.filter(b => b.type === 'tool_result')
-    if (results.length) messages.splice(i, end - i, { role: 'user', content: [...results, ...blocks.filter(b => b.type !== 'tool_result')] })
-  }
-}
-
 function failureOf(error) {
   let code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : 'PROVIDER_ERROR'
   if (error?.name === 'AbortError' || error?.name === 'TimeoutError') code = 'ABORTED'
-  if (!['AUTH', 'QUOTA', 'RATE_LIMIT', 'ABORTED', 'PROVIDER_ERROR'].includes(code)) code = 'PROVIDER_ERROR'
+  if (!['AUTH', 'QUOTA', 'RATE_LIMIT', 'ABORTED', 'INVALID_REQUEST', 'CONTEXT_WINDOW_EXCEEDED', 'PROVIDER_ERROR'].includes(code)) code = 'PROVIDER_ERROR'
   const message = code === 'AUTH' ? 'ZCode Plan 账号未获付费套餐授权或凭据已失效，请检查账号状态后重试。'
     : code === 'RATE_LIMIT' || code === 'QUOTA' ? 'ZCode Plan 当前账号配额或频率受限，请稍后重试或检查套餐额度。'
       : code === 'ABORTED' ? 'ZCode Plan 请求已取消或超时。'
-        : 'ZCode Plan 上游请求失败，请稍后重试。'
+        : code === 'CONTEXT_WINDOW_EXCEEDED' ? 'ZCode Plan 上下文超出模型窗口，请压缩上下文、减少工具或附件后重试。'
+          : code === 'INVALID_REQUEST' ? 'ZCode Plan 上游拒绝了请求格式或参数，请检查模型、工具配置与上下文长度。'
+            : 'ZCode Plan 上游请求失败，请稍后重试。'
   return { code, message }
 }
 
@@ -298,7 +289,6 @@ export function createZcodePlanProvider(options = {}) {
         let failure
         try {
           if (callOptions?.signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' })
-          const target = callOptions?.provider ?? provider
           const info = (await selectedModels()).find(item => item.id === callOptions?.model)
             ?? metadataFor(String(callOptions?.model ?? ''))
           const activePool = await pool()
@@ -306,15 +296,12 @@ export function createZcodePlanProvider(options = {}) {
           const accounts = activePool.list({ withCredentials: true }).filter(account => account.enabled === true && loginTokenOf(account.credential, channelOf(account.credential)).length > 0)
           if (accounts.length === 0) throw Object.assign(new Error('no candidate account'), { code: 'AUTH' })
           const resolvedImages = await resolveImages(callOptions.messages ?? [], { resolveAttachments, signal: callOptions.signal })
-          const body = buildUpstreamBody({
-            options: { ...callOptions, provider: target, model: info.id },
-            cwd: callOptions.cwd ?? process.cwd(),
-            provider: target,
+          const body = buildZcodePlanBody({ ...callOptions, model: info.id }, {
             supportsImages: info.supportsImage !== false,
             resolvedImages,
             maxTokens: callOptions.maxTokens,
+            onDrop: type => log(`[zcode-plan] normalized history dropped ${type}`),
           })
-          groupToolResults(body.messages)
           const payload = JSON.stringify(body)
           let lastFailure
           for (const account of accounts) {
@@ -343,12 +330,19 @@ export function createZcodePlanProvider(options = {}) {
               }
               if (!response.ok) {
                 const status = response.status
-                await response.body?.cancel().catch(() => {})
+                let errorText = ''
+                if (typeof response.text === 'function') {
+                  try { errorText = (await response.text()).slice(0, 131072) } catch { /* body unavailable */ }
+                } else {
+                  await response.body?.cancel().catch(() => {})
+                }
                 if (status === 401 || status === 403) tokenCache.delete(`${account.id}|${token.channel}|${fingerprint(loginTokenOf(account.credential, token.channel))}`)
-                const error = Object.assign(new Error(`upstream HTTP ${status}`), { code: status === 401 || status === 403 ? 'AUTH' : status === 429 ? 'QUOTA' : status >= 500 ? 'PROVIDER_ERROR' : 'INVALID_REQUEST' })
-                lastFailure = failureOf(error)
-                lastFailure.message = `ZCode Plan HTTP ${status}：` + (status === 413 ? '请求过大，请压缩上下文或减少附件。' : error.code === 'INVALID_REQUEST' ? '请求被拒，请检查模型、工具历史和上下文长度。' : lastFailure.message)
-                if (error.code === 'INVALID_REQUEST') break
+                const classified = classifyZcodePlanHttpError(status, errorText)
+                const detailCode = classified.upstreamCode === undefined ? '' : `（上游错误码 ${classified.upstreamCode}）`
+                lastFailure = failureOf({ code: classified.code })
+                lastFailure.message = `ZCode Plan HTTP ${status}：${lastFailure.message}${classified.code === 'CONTEXT_WINDOW_EXCEEDED' || classified.code === 'INVALID_REQUEST' ? detailCode : ''}`
+                // 参数或上下文问题换账号也不会变好；鉴权/额度/服务故障才尝试下一个候选。
+                if (classified.code === 'INVALID_REQUEST' || classified.code === 'CONTEXT_WINDOW_EXCEEDED') break
                 continue
               }
               let complete = false
@@ -361,7 +355,8 @@ export function createZcodePlanProvider(options = {}) {
                 if (translator.error) break
               }
               if (translator.error !== undefined) {
-                failure = failureOf({ code: mapErrorCode(translator.error) })
+                const streamCode = isContextOverflowError(translator.error) ? 'CONTEXT_WINDOW_EXCEEDED' : mapErrorCode(translator.error)
+                failure = failureOf({ code: streamCode })
                 failure.message = '流内错误：' + failure.message
               } else if (!complete || !emitted) {
                 failure = { code: 'PROVIDER_ERROR', message: 'ZCode Plan 响应为空或流提前中断，未自动重放工具调用。' }
@@ -381,7 +376,7 @@ export function createZcodePlanProvider(options = {}) {
                 break
               }
               if (error instanceof TypeError) lastFailure.message = 'ZCode Plan 连接失败，请检查网络和代理设置。'
-              if (error?.code !== 'AUTH' && error?.code !== 'QUOTA' && error?.code !== 'PROVIDER_ERROR') break
+              if (!['AUTH', 'QUOTA', 'PROVIDER_ERROR'].includes(lastFailure.code)) break
             }
           }
           if (failure === undefined) failure = lastFailure ?? failureOf(new Error('no paid account available'))

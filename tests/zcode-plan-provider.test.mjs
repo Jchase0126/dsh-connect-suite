@@ -22,7 +22,7 @@ function sseResponse(text = 'hello paid plan') {
   return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
 }
 
-function metadataFetch({ messagesStatus = 200, messages = () => sseResponse() } = {}) {
+function metadataFetch({ messagesStatus = 200, messages = () => sseResponse(), messagesFailure } = {}) {
   const calls = []
   async function fetchImpl(url, init = {}) {
     calls.push({ url: String(url), init })
@@ -39,7 +39,7 @@ function metadataFetch({ messagesStatus = 200, messages = () => sseResponse() } 
       return Response.json({ code: 200, data: { accessToken: 'project-secret', expiresIn: 18000 } })
     }
     if (textUrl.endsWith('/api/anthropic/v1/messages')) {
-      if (messagesStatus !== 200) return new Response('upstream details mentioning project-secret', { status: messagesStatus })
+      if (messagesStatus !== 200) return new Response(messagesFailure ?? 'upstream details mentioning project-secret', { status: messagesStatus })
       return messages(init)
     }
     throw new Error(`unexpected URL ${textUrl}`)
@@ -145,7 +145,8 @@ test('ZCode Plan 请求被拒转成脱敏终止 chunk，不泄露上游正文或
     const chunks = await collect(service.adapter)
     const serialized = JSON.stringify(chunks)
     assert.match(serialized, /"kind":"error"/)
-    assert.match(serialized, /ZCode Plan HTTP 400：请求被拒，请检查模型、工具历史和上下文长度。/)
+    assert.match(serialized, /"code":"INVALID_REQUEST"/)
+    assert.match(serialized, /ZCode Plan HTTP 400：ZCode Plan 上游拒绝了请求格式或参数，请检查模型、工具配置与上下文长度。/)
     assert.doesNotMatch(serialized, /模型通道暂时不可用/)
     assert.doesNotMatch(serialized, /project-secret|upstream details|login-secret/)
   } finally {
@@ -155,7 +156,7 @@ test('ZCode Plan 请求被拒转成脱敏终止 chunk，不泄露上游正文或
 
 test('ZCode Plan 保留具体 HTTP 错误文案：413 提示压缩上下文，429 归为 QUOTA 且不泄露正文', async () => {
   for (const [status, expected, code] of [
-    [413, /请求过大，请压缩上下文或减少附件/, 'PROVIDER_ERROR'],
+    [413, /上下文超出模型窗口，请压缩上下文、减少工具或附件后重试/, 'CONTEXT_WINDOW_EXCEEDED'],
     [429, /配额或频率受限/, 'QUOTA'],
     [403, /未获付费套餐授权或凭据已失效/, 'AUTH'],
   ]) {
@@ -172,6 +173,57 @@ test('ZCode Plan 保留具体 HTTP 错误文案：413 提示压缩上下文，42
     } finally {
       await service.dispose()
     }
+  }
+})
+
+test('ZCode Plan 将真实 1261 拒绝归为上下文超限，不换账号重试也不泄漏上游详情', async () => {
+  const upstream = JSON.stringify({
+    type: 'error',
+    error: { code: 1261, type: 'invalid_request_error', message: '[1261][prompt is too long][202612272201112fa7402c99b44ae3] project-secret' },
+  })
+  const mock = metadataFetch({ messagesStatus: 400, messagesFailure: upstream })
+  const second = { ...accounts[0], id: 'acc-2', nickname: 'paid-account-2' }
+  const service = createZcodePlanProvider({ accounts: [...accounts, second], readSelection: async () => ['GLM-5.3-Flash'], fetchImpl: mock.fetchImpl })
+  try {
+    const chunks = await collect(service.adapter, 'GLM-5.3-Flash')
+    const finish = chunks.at(-1)
+    assert.equal(finish.type, 'finish')
+    assert.equal(finish.reason.kind, 'error')
+    assert.equal(finish.reason.failure.code, 'CONTEXT_WINDOW_EXCEEDED')
+    assert.match(finish.reason.failure.message, /HTTP 400：ZCode Plan 上下文超出模型窗口/)
+    assert.match(finish.reason.failure.message, /上游错误码 1261/)
+    const serialized = JSON.stringify(chunks)
+    assert.doesNotMatch(serialized, /project-secret|prompt is too long|202612272201112fa7402c99b44ae3|login-secret|upstream details/)
+    assert.equal(mock.calls.filter(call => call.url.endsWith('/api/anthropic/v1/messages')).length, 1)
+  } finally {
+    await service.dispose()
+  }
+})
+
+test('ZCode Plan 发送真实 DSH 角色与工具历史，不混入 Start Plan 的 CLI 注入', async () => {
+  const mock = metadataFetch()
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.4'], fetchImpl: mock.fetchImpl })
+  try {
+    await collect(service.adapter, 'GLM-5.4', {
+      system: 'caller system override',
+      messages: [
+        { role: 'system', content: [{ type: 'text', text: 'DSH host system snapshot' }] },
+        { role: 'user', content: [{ type: 'text', text: 'check the directory' }] },
+        { role: 'assistant', content: [{ type: 'reasoning', text: 'private reasoning without a signature' }, { type: 'tool-call', id: 'call_real', name: 'ops_glob', arguments: '{"pattern":"*"}' }] },
+        { role: 'tool', toolCallId: 'call_real', content: [{ type: 'text', text: 'package.json' }], isError: false },
+        { role: 'user', content: [{ type: 'text', text: 'gentle reminder after the tool result' }] },
+      ],
+    })
+    const body = JSON.parse(mock.calls.find(call => call.url.endsWith('/api/anthropic/v1/messages')).init.body)
+    assert.match(body.system, /^caller system override\n\nDSH host system snapshot$/)
+    assert.doesNotMatch(body.system, /You are ZCode|Current date|OFFICIAL|Start Plan/)
+    assert.deepEqual(body.messages.map(message => message.role), ['user', 'assistant', 'user'])
+    assert.deepEqual(body.messages[1].content, [{ type: 'tool_use', id: 'call_real', name: 'ops_glob', input: { pattern: '*' } }])
+    assert.deepEqual(body.messages[2].content[0], { type: 'tool_result', tool_use_id: 'call_real', content: [{ type: 'text', text: 'package.json' }] })
+    assert.equal(body.messages[2].content[1].text, 'gentle reminder after the tool result')
+    assert.equal(body.messages.some(message => message.role === 'tool' || message.role === 'system'), false)
+  } finally {
+    await service.dispose()
   }
 })
 
@@ -248,6 +300,51 @@ test('ZCode Plan 凭据错误时所有候选都失败，返回 AUTH 而非冒充
     assert.equal(finish.reason.kind, 'error')
     assert.equal(finish.reason.failure.code, 'AUTH')
     assert.equal(chunks.at(-1), finish)
+  } finally {
+    await service.dispose()
+  }
+})
+
+test('ZCode Plan 未输出前网络连接失败会尝试下一个付费账号，成功后不暴露网络错误', async () => {
+  const mock = metadataFetch()
+  let messageAttempts = 0
+  const fetchImpl = async (url, init) => {
+    if (String(url).endsWith('/api/anthropic/v1/messages')) {
+      messageAttempts += 1
+      if (messageAttempts === 1) throw new TypeError('fetch failed with login-secret')
+    }
+    return mock.fetchImpl(url, init)
+  }
+  const second = { ...accounts[0], id: 'acc-2', nickname: 'paid-account-2' }
+  const service = createZcodePlanProvider({ accounts: [...accounts, second], readSelection: async () => ['GLM-5.4'], fetchImpl })
+  try {
+    const chunks = await collect(service.adapter)
+    assert.equal(messageAttempts, 2)
+    assert.equal(chunks.at(-1).reason.kind, 'stop')
+    assert.match(JSON.stringify(chunks), /hello paid plan/)
+    assert.doesNotMatch(JSON.stringify(chunks), /login-secret|fetch failed/)
+  } finally {
+    await service.dispose()
+  }
+})
+
+test('ZCode Plan 流内 1261 同样给出标准上下文超限失败，不把它当普通限流或重放', async () => {
+  const body = [
+    ['message_start', { type: 'message_start', message: { id: 'msg_overflow', usage: { input_tokens: 8, output_tokens: 0 } } }],
+    ['error', { type: 'error', error: { type: 'invalid_request_error', code: '1261', message: '[1261][prompt is too long] project-secret' } }],
+  ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('')
+  const mock = metadataFetch({ messages: () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }) })
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ['GLM-5.3-Flash'], fetchImpl: mock.fetchImpl })
+  try {
+    const chunks = await collect(service.adapter, 'GLM-5.3-Flash')
+    const finish = chunks.at(-1)
+    assert.equal(finish.type, 'finish')
+    assert.equal(finish.reason.kind, 'error')
+    assert.equal(finish.reason.failure.code, 'CONTEXT_WINDOW_EXCEEDED')
+    assert.match(finish.reason.failure.message, /流内错误：ZCode Plan 上下文超出模型窗口/)
+    const serialized = JSON.stringify(chunks)
+    assert.doesNotMatch(serialized, /project-secret|prompt is too long/)
+    assert.equal(mock.calls.filter(call => call.url.endsWith('/api/anthropic/v1/messages')).length, 1)
   } finally {
     await service.dispose()
   }

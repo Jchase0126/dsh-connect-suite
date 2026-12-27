@@ -2,6 +2,27 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.7] — 2026-12-27
+
+### ZCode Plan 正确适配真实 DSH 对话与工具历史
+
+- **修复真实消息被错译**：新增纯转换层 `src/zcode-plan-wire.js`，按 DSH 的实际消息模型转换 `system` / `developer`、普通 `user` 文本、`assistant` 文本/工具调用、`role: tool` 工具结果、图片与异常历史，组成 Anthropic 兼容接口要求的顶层 `system` 与 `user` / `assistant` 工具轮次。旧实现只识别 `tool-result` 内容块，真实 DSH 的 `role: tool` 会被当成普通用户文本，系统快照也可能丢失；同时不再把 Start Plan 的 CLI 身份/环境提示带入付费请求。
+- **保留可继续的工具对话**：相邻工具结果与后续用户提醒合并为正确的用户批次，提醒排在工具结果之后；缺失结果补明确的错误文本，移除孤立结果与重复调用。保留 `max_tokens`、`temperature`、推理强度与工具的合法参数；图片在宿主解析后转换，不支持或缺失时给可读占位，不发送空 `system` / `messages`。这是独立社区适配器的容错，不声称宿主会接受任意畸形历史。
+
+### 标准错误码、可操作说明与失败恢复
+
+- **识别上下文超限与请求无效**：ZCode Plan HTTP 400/413 的上游业务码 `1261` 或明确的提示过长表述映射为 `CONTEXT_WINDOW_EXCEEDED`，其余 4xx 请求拒绝映射为 `INVALID_REQUEST`；流内错误也给出同样的标准失败码。文案直接提示压缩上下文、减少工具或附件，或检查模型/工具配置，不再压成泛化“模型通道暂时不可用”。不把这两类账号无关的请求问题当成限流，也不切换账号重试。
+- **脱敏与多账号恢复**：HTTP 错误只读取有界且仅用于分类的上游信息，不返回上游原文、令牌或账号信息；其余错误按鉴权、限流/额度与服务错误分类。请求未输出前遇到网络连接失败时，现在也会尝试下一个候选付费账号；已开始输出后仍不自动重放工具调用。
+
+### 验证
+
+- `npm run verify`：**64/64 通过**；`npm run test:upstream:zcode`：**378/378 通过**。新增 `tests/zcode-plan-wire.test.mjs` 的 5 项转换/错误分类单测，及真实工具历史、1261 与网络故障转移等 provider 回归。
+- **真实付费通道小额验证**：经本机已订阅的 GLM-5.3-Flash 发送包含 system、assistant 工具调用和 `role: tool` 结果的 DSH 形状对话（`maxTokens: 1024`、低推理强度）；返回 `finish.kind = stop`、11 个输出 token，准确复述模拟工具结果 `PAID_WIRE_OK_7319`。不打印凭据，测试脚本不进入发布包。
+- **真实会话重放**：把本机已记录的一段真实 DSH 工具会话转换成新请求体后由官方端点接受（HTTP 200）；对一份超大历史，官方返回 400 / `1261`，适配器现在给出标准上下文超限失败并脱敏。后者没有重放/修改原始会话，也没有自动清理历史。
+- `npm pack` 生成 `dist/dsh-connect-suite-1.5.7.tgz`。
+
+**边界：**已验证的是真实付费通道的协议兼容和标准错误映射，不是在重启后的桌面窗口里完成整段旧会话续跑。修复不会让超过模型窗口的历史变大：超长会话请新开会话，或等宿主提供压缩/裁剪后继续；若仍显示旧的泛化错误，请确认桌面 DSH 已重启并加载 1.5.7。
+
 ## [1.5.6] — 2026-12-27
 
 ### ZCode Plan 保存后即时刷新模型目录
