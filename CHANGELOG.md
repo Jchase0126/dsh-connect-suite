@@ -2,6 +2,20 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.5.3] — 2026-12-27
+
+### AutoClaw 本机登录修复
+
+- **兼容 AutoClaw 2.9 官方刷新响应**：刷新网关返回 `data.access_token` / `data.refresh_token`，此前只读取 `data.token`，导致刷新成功却被误判为“登录响应缺少令牌”，轮换后的刷新令牌也没有保存。现在兼容 `token`、`access_token` 与 `accessToken`，并继续写回插件自己的会话存储。
+- **携带官方稳定设备标识**：刷新时优先使用桌面端 `device/device-id.json` 中的稳定设备 ID，避免每次随机生成；该标识只随官方刷新请求发送，不写入快照、日志或公开设置。
+- **实测本机桌面账号自动续期**：使用本机已登录的官方 AutoClaw 账号完成一次真实刷新，刷新后的桌面会话已持久化到插件自有 `~/.dsh/autoclaw-accounts.json`；模拟重启确认复用新令牌且不重复调用刷新接口。未改写 AutoClaw 官方凭据文件。
+
+### 验证
+
+- AutoClaw 登录/设备标识/启动会话离线回归：**51/51 通过**。
+- `npm run verify`：**45/45 通过**。
+- 真实本机 AutoClaw 账号：刷新成功，面板运行时快照显示 `hasCredential=true`、`expired=false`。
+
 ## [1.5.2] — 2026-12-27
 
 ### 界面精简

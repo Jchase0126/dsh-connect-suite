@@ -171,6 +171,17 @@ test('refresh: posts the documented body to /userapi/v1/refresh', async () => {
   assert.equal(credential.token, 'new-jwt')
 })
 
+test('refresh: accepts the official desktop 2.9 access_token/refresh_token response and rotates both', async () => {
+  const { fetcher, calls } = recorder({
+    code: 0,
+    data: { access_token: 'Bearer official-new-jwt', refresh_token: 'official-rotated-refresh' }
+  })
+  const credential = await refreshCredential({ refreshToken: 'official-old-refresh', deviceId: 'dev-1', fetcher })
+  assert.equal(calls.length, 1)
+  assert.equal(credential.token, 'official-new-jwt')
+  assert.equal(credential.refreshToken, 'official-rotated-refresh')
+})
+
 test('refresh: falls back to the agent route only on 400002', async () => {
   const calls = []
   const fetcher = async (url, init) => {

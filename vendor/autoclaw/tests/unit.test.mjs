@@ -1,10 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { sign, stripBearer, buildHeaders, isWafBlock } from '../src/headers.js'
 import { parseModelConfig, explainError } from '../src/adapter.js'
 import { parseWallet } from '../src/wallet.js'
-import { decryptCredentialFile, decryptToString, decodeJwtExpMs } from '../src/credential.js'
+import { decryptCredentialFile, decryptToString, decodeJwtExpMs, readOfficialDeviceId } from '../src/credential.js'
 import { toChatMessages, detectQuotaExhausted, AutoClawError, buildBody, toToolDefs, StreamTranslator, mapFinish } from '../src/stream.js'
 import { AUTOCLAW_PERSONA } from '../src/persona.js'
 import { sanitizeText } from '../src/messages.js'
@@ -13,6 +16,22 @@ import { APP_ID, FALLBACK_MODELS, ERROR_CODES } from '../src/product.js'
 test('签名算法与抓包实测值逐字节一致', () => {
 	// 抓包 010 号会话：x-auth-timestamp=1795529535, x-auth-sign=d2c79e3bbb34af0340b8fe7723315875
 	assert.equal(sign(1795529535), 'd2c79e3bbb34af0340b8fe7723315875')
+})
+
+test('readOfficialDeviceId: 读取官方 2.9 稳定设备标识；缺失或非法时不猜', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ac-device-id-'))
+  try {
+    assert.equal(readOfficialDeviceId(dir), '')
+    mkdirSync(join(dir, 'device'))
+    writeFileSync(join(dir, 'device', 'device-id.json'), JSON.stringify({ schemaVersion: 1, deviceId: ' 11111111-2222-3333-4444-555555555555 ' }))
+    assert.equal(readOfficialDeviceId(dir), '11111111-2222-3333-4444-555555555555')
+    writeFileSync(join(dir, 'device', 'device-id.json'), JSON.stringify({ schemaVersion: 1, deviceId: 42 }))
+    assert.equal(readOfficialDeviceId(dir), '')
+    writeFileSync(join(dir, 'device', 'device-id.json'), JSON.stringify({ deviceId: 'x'.repeat(129) }))
+    assert.equal(readOfficialDeviceId(dir), '')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('stripBearer 剥掉各种形态的 Bearer 前缀', () => {

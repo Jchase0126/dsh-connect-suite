@@ -179,7 +179,12 @@ export async function exchangeOAuthCode({ code, state, navigateUri, signal, fetc
  */
 export function credentialFrom(data, phone) {
   if (!data || typeof data !== 'object') throw new AutoClawError('登录响应缺少凭据。', 'LOGIN_REJECTED')
-  const token = typeof data.token === 'string' ? data.token.replace(/^Bearer\s+/i, '').trim() : ''
+  // SMS/OAuth login returns `token`; the official 2.9 refresh gateway returns
+  // `access_token` (camelCase `accessToken` is accepted for compatibility).
+  const rawToken = typeof data.token === 'string' ? data.token
+    : typeof data.access_token === 'string' ? data.access_token
+      : typeof data.accessToken === 'string' ? data.accessToken : ''
+  const token = rawToken.replace(/^Bearer\s+/i, '').trim()
   if (token === '') throw new AutoClawError('登录响应缺少令牌。', 'LOGIN_REJECTED')
   return {
     token,

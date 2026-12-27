@@ -55,6 +55,17 @@ export function decodeJwtExpMs(token) {
 	}
 }
 
+/** Read the stable device identifier the official client sends when refreshing. */
+export function readOfficialDeviceId(dir) {
+	try {
+		const raw = JSON.parse(readFileSync(join(dir, 'device', 'device-id.json'), 'utf8'))
+		const value = typeof raw?.deviceId === 'string' ? raw.deviceId.trim() : ''
+		return value !== '' && value.length <= 128 ? value : ''
+	} catch {
+		return ''
+	}
+}
+
 /**
  * 用 DPAPI 解开 Electron 的 `encrypted_key`，拿到 AES master key。
  *
@@ -163,6 +174,7 @@ export async function listLocalAccounts(options = {}) {
 	if (!existsSync(accountsDir)) return []
 
 	const masterKey = await readMasterKey(dir)
+	const localDeviceId = readOfficialDeviceId(dir)
 
 	const accounts = []
 	for (const accountKey of readdirSync(accountsDir)) {
@@ -180,6 +192,7 @@ export async function listLocalAccounts(options = {}) {
 
 		let token = ''
 		let refreshToken = ''
+		let deviceId = localDeviceId
 		let error
 		if (masterKey === undefined) {
 			error = '读不到 DPAPI 主密钥（非 Windows 或权限不足）'
@@ -188,6 +201,8 @@ export async function listLocalAccounts(options = {}) {
 				const cred = decryptCredentialFile(masterKey, credentialPath)
 				token = typeof cred.accessToken === 'string' ? cred.accessToken.replace(/^Bearer\s+/i, '') : ''
 				refreshToken = typeof cred.refreshToken === 'string' ? cred.refreshToken : ''
+				deviceId = typeof cred.deviceId === 'string' ? cred.deviceId
+					: typeof cred.device_id === 'string' ? cred.device_id : localDeviceId
 			} catch (e) {
 				error = e instanceof Error ? e.message : String(e)
 			}
@@ -199,6 +214,7 @@ export async function listLocalAccounts(options = {}) {
 			phone: profile.phone ?? profile.mobile ?? '',
 			token,
 			refreshToken,
+			...(deviceId === '' ? {} : { deviceId }),
 			hasCredential: token !== '',
 			expiresAt: token ? decodeJwtExpMs(token) : undefined,
 			active: profile.active === true,
