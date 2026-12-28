@@ -2,6 +2,24 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.1] — 2026-12-28
+
+### DSH 0.4.0-rc.1 兼容
+
+- **定时器迁移到 `std:timer`**：DSH 0.4 将 Timer 服务移入标准命名空间并移除旧 `ctx.timer`。根入口与 ZCode Start Plan 现在声明 `std:timer` 并从 `ctx.std.timer` 取得 `interval`，因此每小时限流清理和自动领取心跳在真实新宿主中仍能安装；不再假装兼容仍停在旧 `timer` 服务的宿主。
+- **宿主范围升级**：`engines.dsh` 与可选 peer `@deepseek-ai/dsh-llm` 升至 `^0.4.0-rc.1`，`package.json` 两处插件元数据版本升至 `1.6.1`；没有修改或打包宿主安装目录。
+- **转发 DSH 应用归属**：按 0.4 的 `LlmAdapter` wire contract，在模型推理请求的 `User-Agent` 保留官方 ZCode/AutoClaw 客户端身份，再追加宿主 `userAgent()` 的 `deepseek-harness/<version> (+url)` 产品令牌。ZCode Plan 直连和 Start Plan 推理路径都接入；Start Plan 仅对推理请求启用，官方登录、领取和查询保持原 UA。归属解析尽力而为，独立 ZCode 环境缺少可选 DSH peer 时不会阻断客户端自身 UA。新增 `vendor/zcode-startplan/lib/attribution.js` 与之配套的回归；两个归属辅助都优先解析活动安装的 `DSH_INSTALL_DIR`，再回退到包自身依赖，避免源码链接安装被旧的 ambient `node_modules` 抢先命中而向运行中的 0.4 宿主上报旧版本。
+
+### 验证
+
+- `npm run verify`：**81/81 通过**，语法与 `client.js` 生成物一致性检查通过。
+- `npm run test:upstream:zcode`：**381/381 通过**（新增定时器标准命名空间、旧 `ctx.timer` 不可用时的迁移和推理归属回归）。
+- **真实桌面 DSH 0.4.0-rc.1 加载验证**：本机桌面端已加载本整合包，工具目录出现 `autoclaw_manage` 与 `zcode_start_plan_status`；只读状态调用返回 ZCode Start Plan 适配器已注册、启用账号 1 个及模型 `GLM-5.4`，AutoClaw 返回已登录、启用账号 1 个及官方模型目录。此次没有发送新的模型推理请求，也没有实际领取 Start Plan 活动。
+- **活动宿主归属解析实测**：在能读取当前 Electron asar 安装的运行时中调用两个归属辅助，Start Plan 得到 `ZCode/4.2.1 deepseek-harness/0.4.0-rc.1 (+https://github.com/deepseek-ai/deepseek-harness)`，AutoClaw 得到 `AutoClaw/test deepseek-harness/0.4.0-rc.1 (+https://github.com/deepseek-ai/deepseek-harness)`；修复前本机源码链接会命中测试用旧副本并上报 0.3.0-rc.5。
+- `npm pack` 生成 `dist/dsh-connect-suite-1.6.1.tgz`（`prepack` 自动重建客户端并检查）。
+
+**未验收与边界：**本轮验证了新宿主的实际加载、工具注册、状态读取、活动宿主归属解析以及离线的定时器和请求归属契约；没有在桌面界面逐项点击、发送真实推理或等待一个完整小时验证限流清理。请求归属由活动宿主 peer 解析实测与请求构造/mock wire 断言覆盖，未把宿主令牌写死为版本号。旧版 DSH 宿主请继续使用 1.6.0；升级到 1.6.1 后应完全重启宿主，而不是只刷新页面。
+
 ## [1.6.0] — 2026-12-27
 
 ### ZCode Plan：默认选择与回答偏好

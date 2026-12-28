@@ -577,22 +577,24 @@ export function assemble(ctx, config, logger) {
       /** ③ 每小时清一次过期的「账号×模型」限流标记（免费额度按自然日结算）。 */
       /**
        * ⚠ 沙箱里**没有** `ctx.setInterval`（宿主禁掉了 Node 定时器），
-       * 必须用 `ctx.timer.interval` —— 且 `timer` 要先在 `inject` 里声明。
-       * 这是本插件「加载了却不工作」的根因之一。
-       */
-      if (ctx.timer !== undefined && typeof ctx.timer.interval === 'function') {
-        addUndo(ctx.timer.interval(() => runtime.pool?.sweepExpired(), 60 * 60_000))
+        * DSH 0.4+ 的 Timer 服务迁到 `std:timer`，必须从 `ctx.std.timer` 读取，
+        * 并且 `std:timer` 要先在 `inject` 里声明；旧 `ctx.timer` 属性已移除。
+        * 这是本插件「加载了却不工作」的根因之一。
+        */
+      const timer = ctx.std?.timer
+      if (timer !== undefined && typeof timer.interval === 'function') {
+        addUndo(timer.interval(() => runtime.pool?.sweepExpired(), 60 * 60_000))
         /**
          * 自动领取轮询：**常驻挂载**（开关在 tick 内部判断，关着就空转）。
          * 这样面板拨一下即生效，不需要重启宿主。
          *
-         * ⚠ `ctx.timer.interval` **只在第一个完整周期之后**才触发，不会立即执行。
+         * ⚠ `timer.interval` **只在第一个完整周期之后**才触发，不会立即执行。
          * 旧实现只有这一条定时器 ⇒ 宿主启动后要等满一个间隔（默认 6 小时）才有第一轮，
          * 期间 `autoClaim.lastRunAt` 恒为 0，用户看到的就是「自动领取无作用」。
          *
          * 对策：加一条**短周期心跳**（1 分钟）只负责「该跑了吗」的判定 ——
          * 它读 `lastRunAt`，到点（或从未跑过）才真正触发 tick。
-         * 不依赖 `ctx.timer.setTimeout`（该 API 在宿主 timer 服务上不保证存在）。
+         * 不依赖 `timer.setTimeout`（该 API 在宿主 timer 服务上不保证存在）。
          */
         const autoClaim = runtime.autoClaim
         if (autoClaim !== undefined) {
@@ -600,7 +602,7 @@ export function assemble(ctx, config, logger) {
           /** 首轮宽限：启动后 30 秒内不跑，等账号池与 captcha 就绪。 */
           const startedAt = Date.now()
           const FIRST_RUN_GRACE_MS = 30_000
-          addUndo(ctx.timer.interval(() => {
+          addUndo(timer.interval(() => {
             if (autoClaim.isEnabled() !== true) return
             const now = Date.now()
             /** 启动宽限期内跳过（心跳会再来）。 */
@@ -619,7 +621,7 @@ export function assemble(ctx, config, logger) {
           }, 60_000))
         }
       } else {
-        warn('timer 服务不可用，跳过每小时限流清理与自动领取轮询（限流标记仍会在每次请求时自然过期）')
+        warn('std:timer 服务不可用，跳过每小时限流清理与自动领取轮询（限流标记仍会在每次请求时自然过期）')
       }
 
       /**

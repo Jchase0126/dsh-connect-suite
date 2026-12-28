@@ -599,6 +599,7 @@ export class ZcodePlanClient {
 
         const headers = buildZcodeHeaders(credential, {
           authorization: `Bearer ${credential.zcode_jwt}`,
+          harnessAttribution: true,
           /**
            * 版本闸门（1.0.6/PR #10）+ **分模型**下限（1.0.7）。
            * 新模型可以要求比全局下限更高的客户端版本：GLM-5.4 在 3.19.0 下

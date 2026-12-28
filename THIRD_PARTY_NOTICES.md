@@ -29,7 +29,7 @@
 
 ## 运行时与宿主组件
 
-- **DeepSeek Harness（DSH）**：宿主程序，不随本包分发。整合包声明了可选 peer `@deepseek-ai/dsh-llm ^0.3.0-rc.5`、`@deepseek-ai/cordis ^4.1.0` 与 `react ^18.2.0 || ^19.0.0`；实际由宿主安装提供。DSH 及其包归其各自权利人所有。
+- **DeepSeek Harness（DSH）**：宿主程序，不随本包分发。整合包声明了可选 peer `@deepseek-ai/dsh-llm ^0.4.0-rc.1`、`@deepseek-ai/cordis ^4.1.0` 与 `react ^18.2.0 || ^19.0.0`；实际由宿主安装提供。DSH 及其包归其各自权利人所有。
 - **React**：由 DSH 浏览器模块加载器提供，本包不内嵌另一份 React。
 - **@deepseek-ai/schemastery**：AutoClaw 原上游的运行时依赖；本整合包的根 schema 为无依赖手写投影，不再在运行时 import 该包。若开发/测试环境安装它，仍受其自身 MIT 许可约束；它不随本包源码分发。
 - **AutoClaw 桌面端 / 智谱服务 / ZCode（zcode.z.ai、bigmodel.cn、Z.AI）**：外部产品与服务，不随本包分发。使用本插件不等于获得这些服务的账号、额度或商用授权；账号条款由你与对应服务商约定。

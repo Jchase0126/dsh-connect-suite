@@ -42,7 +42,7 @@ ok('导出 name', mod.name === 'zcode-start-plan', String(mod.name))
  * 插件静默失效（工具与模型全都没有）。
  */
 const inject = Array.isArray(mod.inject) ? mod.inject : []
-for (const required of ['llm', 'tools', 'timer']) {
+for (const required of ['llm', 'tools', 'std:timer']) {
   ok(`inject 声明 ${required}`, inject.includes(required), JSON.stringify(inject))
 }
 /**
@@ -98,7 +98,7 @@ const ctx = {
     emitAdaptersUpdated() {},
   },
   tools: { register: (tool) => { tools.push(tool); return () => {} } },
-  timer: { interval: (_cb, delay) => { intervals.push(delay); return () => {} } },
+  std: { timer: { interval: (_cb, delay) => { intervals.push(delay); return () => {} } } },
   effect(fn) {
     const disposer = fn()
     if (typeof disposer === 'function') disposers.push(disposer)

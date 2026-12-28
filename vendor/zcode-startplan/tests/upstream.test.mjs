@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import { buildZcodeHeaders, compareZcodeAppVersion, modelMinAppVersion, nextUtc8DayStartMs, resetGatedMinAppVersion, toEpochMs, zcodeVersionGatedAppVersion, ZCODE_VERSION_GATED_MIN_APP_VERSION, ZCODE_FALLBACK_MODELS } from '../lib/upstream.js'
 import { mergeModelSources } from '../lib/model-catalog.js'
+import { composeUserAgent, withDshAttribution } from '../lib/attribution.js'
 import {
   classifyUpstreamError,
   concurrencyRetryDelayMs,
@@ -27,6 +28,28 @@ test('buildZcodeHeaders: captcha 与 authorization 只在传入时出现', () =>
   assert.equal(headers['Authorization'], 'Bearer jwt')
   assert.equal(headers['x-aliyun-captcha-verify-param'], 'p')
   assert.equal(headers['x-aliyun-captcha-verify-region'], 'cn')
+})
+
+test('buildZcodeHeaders: 只有推理选择宿主归属，官方产品标识仍排在第一位', () => {
+  const credential = { device_mid: 'dev-1', app_version: '4.2.1' }
+  const business = buildZcodeHeaders(credential, { authorization: 'Bearer jwt' })
+  assert.equal(business['User-Agent'], 'ZCode/4.2.1')
+  const inference = buildZcodeHeaders(credential, { authorization: 'Bearer jwt', harnessAttribution: true })
+  assert.ok(inference['User-Agent'].startsWith('ZCode/4.2.1'))
+  assert.ok(inference['User-Agent'].length >= 'ZCode/4.2.1'.length)
+  assert.equal(inference['X-Device-Mid'], 'dev-1')
+  assert.equal(inference['anthropic-version'], '2023-06-01')
+})
+
+test('composeUserAgent: 保留客户端与宿主两个产品，空值和换行安全降级', () => {
+  assert.equal(composeUserAgent('ZCode/4.2.1', 'deepseek-harness/0.4.0-rc.1 (+https://github.com/deepseek-ai/deepseek-harness)'), 'ZCode/4.2.1 deepseek-harness/0.4.0-rc.1 (+https://github.com/deepseek-ai/deepseek-harness)')
+  assert.equal(composeUserAgent(' ZCode/4.2.1 ', ''), 'ZCode/4.2.1')
+  assert.equal(composeUserAgent('', 'harness/1'), 'harness/1')
+  assert.equal(composeUserAgent('', 'harness/1\r\nX-Evil: 1'), '')
+  assert.equal(composeUserAgent(undefined, 'harness/1'), 'harness/1')
+  // The real helper must never drop the official identity, whether or not the
+  // optional harness peer is installed in this environment.
+  assert.ok(withDshAttribution('ZCode/4.2.1').startsWith('ZCode/4.2.1'))
 })
 
 test('classifyUpstreamError: 3009 是并发限流，不是额度用尽', () => {

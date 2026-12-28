@@ -20,6 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { readSseEvents } from '../vendor/zcode-startplan/lib/sse.js'
 import { scrubFailureChunk } from '../vendor/zcode-startplan/lib/fallback.js'
 import { ZCODE_FALLBACK_MODELS } from '../vendor/zcode-startplan/lib/upstream.js'
+import { withDshAttribution } from '../vendor/zcode-startplan/lib/attribution.js'
 import { readZcodePlanSelection } from './zcode-plan.js'
 import {
   DEFAULT_ZCODE_PLAN_PREFERENCES,
@@ -356,7 +357,7 @@ export function createZcodePlanProvider(options = {}) {
                   'content-type': 'application/json',
                   'anthropic-version': '2023-06-01',
                   accept: 'text/event-stream',
-                  'user-agent': `ZCode/${OFFICIAL_CLIENT_VERSION}`,
+                  'user-agent': withDshAttribution(`ZCode/${OFFICIAL_CLIENT_VERSION}`),
                 },
                 body: payload,
                 signal: callOptions.signal,

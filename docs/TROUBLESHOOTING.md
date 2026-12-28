@@ -4,7 +4,7 @@
 
 ## 通用排查顺序
 
-1. **确认环境和版本**：Windows（AutoClaw 本机凭据读取需要 DPAPI）、Node.js `^22.19.0 || >=24.0.0`、DSH `^0.3.0-rc.5`。在仓库目录运行 `node --version`、`npm run verify`；至少应看到语法/生成物检查通过、`tests` 全部通过。
+1. **确认环境和版本**：Windows（AutoClaw 本机凭据读取需要 DPAPI）、Node.js `^22.19.0 || >=24.0.0`、DSH `^0.4.0-rc.1`（1.6.1 起；还停留在 0.3.x 请用 1.6.0）。在仓库目录运行 `node --version`、`npm run verify`；至少应看到语法/生成物检查通过、`tests` 全部通过。
 2. **确认旧插件已禁用**：同一 profile 中只能启用 `dsh-connect-suite`，不能同时启用原版 `dsh-connect-autoclaw`、`dsh-zcode-startplan` 或两者的旧版本。
 3. **确认 DSH 确实重启过**：安装、升级、本地 `link:` 修改源码、从 zip 覆盖后，重启 DSH 宿主并硬刷新页面（Windows `Ctrl+Shift+R`），确保旧模块没有留在进程或浏览器缓存里。
 4. **确认配置在合并后的两个子树下**：`autoclaw` 与 `zcode`；旧版平铺配置不会自动迁移，见下。
@@ -13,6 +13,8 @@
    - 浏览器侧：`[dsh-connect-suite] autoclaw client failed to apply` / `[dsh-connect-suite] zcode client failed to apply`。
    某半 apply/启动失败按设计不会拖垮另一半，但该半的界面/能力会缺失，日志里的第一条异常通常才是根因。
 6. 如果怀疑是上游行为，再带着脱敏日志去读/提对应上游的 issue；整合层的差异见 [UPSTREAM.md](../UPSTREAM.md)。
+
+升级到 DSH 0.4 后若插件没有加载，先确认使用的是 **1.6.1 或更新版本**：0.4 将 Timer 移到 `std:timer`，并移除了旧 `ctx.timer`。1.6.0 仍声明旧 `timer`，会在新宿主被引擎范围拦截或无法安装硬依赖；不要只刷新页面或手工放宽 `engines.dsh`。1.6.1 的推理请求按新契约在保留供应商官方客户端 UA 的同时追加 DSH 应用归属；业务查询、登录和领取不追加推理归属，独立 ZCode 环境缺少可选 DSH peer 时会降级保留自己的 UA。
 
 ## 插件页没有出现整合包/设置里仍出现独立入口
 

@@ -39,7 +39,7 @@ export const name = 'zcode-start-plan'
  *
  * - `llm`   注册 provider 适配器（本插件的主用途）
  * - `tools` 注册 `zcode_start_plan_status` 状态工具
- * - `timer` 每小时清理过期的「账号×模型」限流标记
+ * - `std:timer`（DSH 0.4+）每小时清理过期的「账号×模型」限流标记
  * - `webServer` 注册账号池管理路由（Web UI 面板的数据通道；**可选增强**）
  *
  * 图片输入**不**走 inject：cordis 的 inject 是硬依赖（声明的服务缺席时整个
@@ -55,7 +55,7 @@ export const name = 'zcode-start-plan'
  * 服务**出现时**回调才跑、**消失时**回调里登记的 effect 自动撤销，缺服务也不挂 fiber。
  * 故 inject 里只留「缺了整个插件就没意义」的三个服务。
  */
-export const inject = ['llm', 'tools', 'timer']
+export const inject = ['llm', 'tools', 'std:timer']
 
 const PROVIDER = 'zcode-start-plan'
 
@@ -365,7 +365,7 @@ export const Config = makeConfigSchema(validateConfig, {
  * 表现为「插件在列表里、Config 是 schema，但工具和模型全都没有」。
  *
  * 因此：**用到哪个服务就必须在 `inject` 里声明**。本插件用到
- * `llm`（注册适配器）、`tools`（状态工具）、`timer`（定期清理）、
+ * `llm`（注册适配器）、`tools`（状态工具）、`std:timer`（定期清理）、
  * `webServer`（账号池管理路由，供插件 Web UI 面板调用）。
  * 后两处都有容错（服务不可用时面板路由跳过 / 图片降级占位文本）。
  * 图片输入的附件服务**刻意不进 inject**（硬依赖会把插件整体挂起），
@@ -373,7 +373,7 @@ export const Config = makeConfigSchema(validateConfig, {
  *
  * 另外 `ctx.effect` 在沙箱里可用（它不是服务，是 ctx 动词），
  * 而 `ctx.emit` / `ctx.on` / `ctx.setInterval` **不可用** ——
- * 分别改用 `ctx.llm.emitAdaptersUpdated?.()` 与 `ctx.timer.interval`。
+ * 分别改用 `ctx.llm.emitAdaptersUpdated?.()` 与 `ctx.std.timer.interval`。
  *
  * `webServer`（账号池管理路由）也在 `inject` 里声明了，但注册处做了
  * 容错（`ctx.webServer?.register` 探测 + try/catch 降级）：单测假 ctx、

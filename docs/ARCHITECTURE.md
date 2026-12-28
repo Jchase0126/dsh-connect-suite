@@ -7,7 +7,7 @@
 - Host 入口：`index.js` 导出一个 Cordis fiber（`name = 'connect-suite'`）和一个 `apply(ctx, config)`。
 - Client 入口：根 `client.js` 只包含一个 `window.__ModuleLoader__.load` 调用，其工厂在内部创建两个隔离的上游客户端实例，并装配三个设置页签。
 - 配置：一个插件行、一个 `Config`，根节点只有 `autoclaw` 与 `zcode` 两个子树。
-- 运行时：AutoClaw 与 ZCode Start Plan 保留各自的 provider id、路由、工具、定时器与账号存储；整合层另外注册独立的付费 provider `zcode-plan`。
+- 运行时：AutoClaw 与 ZCode Start Plan 保留各自的 provider id、路由、工具、定时器与账号存储；DSH 0.4 起 Timer 经 `std:timer` 注入、由 `ctx.std.timer` 使用。整合层另外注册独立的付费 provider `zcode-plan`，各供应商的模型推理请求在保留官方客户端 UA 的同时追加 DSH 应用归属令牌（`vendor/zcode-startplan/lib/attribution.js`；AutoClaw 由其 `withAttribution()` 处理）。
 - 第三页签 ZCode Plan：本整合项目新增的官方付费 Coding Plan 状态、付费账号额度与模型选择页；模型请求由独立的 `src/zcode-plan-provider.js` 适配器直连官方付费通道。它与 Start Plan 赠送额度、统一选号和免费模型调用相互隔离。
 
 没有改写的上游业务逻辑继续从 `vendor/` 直接导入，这样以后同步上游时只需要处理少量整合适配。
@@ -20,7 +20,7 @@ flowchart TB
     L[Plugin loader / ConfigEditor]
     LLM[llm service]
     TOOLS[tools service]
-    TIMER[timer service]
+    TIMER["std:timer service"]
   end
 
   subgraph P["dsh-connect-suite (one fiber)"]

@@ -1,6 +1,22 @@
 # 验证记录
 
-本文先记录 v1.6.0 的验证，再保留 v1.5.8、v1.5.7、v1.5.6、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+本文先记录 v1.6.1 的验证，再保留 v1.6.0、v1.5.8、v1.5.7、v1.5.6、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+
+## v1.6.1（2026-12-28）
+
+适配 DeepSeek Harness **0.4.0-rc.1**：Timer 服务迁移到 `std:timer` / `ctx.std.timer`，宿主声明范围更新，模型推理请求转发 DSH 应用归属。AutoClaw 账号、ZCode Plan 与 Start Plan 的业务功能没有新增用户界面。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 真实宿主 | 本机桌面版 DeepSeek Harness 0.4.0-rc.1 已成功加载插件；工具目录实际出现 `autoclaw_manage` 与 `zcode_start_plan_status`，不是只做版本字符串推算 |
+| 模型适配器与账号状态 | `zcode_start_plan_status` 返回 `provider: zcode-start-plan`、`adapterRegistered: true`、`error: null`、启用账号 1 个、模型 `GLM-5.4`；`autoclaw_manage` 返回 `signedIn: true`、启用账号 1 个与远程模型目录。仅调用只读/状态接口，未发新真实推理或领取 |
+| 定时器迁移 | 根与 vendor 入口 `inject` 改用 `std:timer`；`vendor/zcode-startplan/lib/assemble.js` 仅从 `ctx.std.timer` 读取 `interval`，注册每小时清理与 60 秒自动领取心跳；mock/e2e/smoke 不再提供旧 `ctx.timer` |
+| 请求归属契约 | 对照本机 `@deepseek-ai/dsh-llm/src/index.ts` 的 `LlmAdapter` 注释与 `attribution.ts` 的 `userAgent()` / `attributionHeaders()`：保留 ZCode 官方 UA，仅推理请求追加 `composeUserAgent()` 得到的宿主令牌；AutoClaw 经既有 `withAttribution()` 包装推理头。两个归属辅助在 Electron asar 运行时中实测解析到活动安装的 `deepseek-harness/0.4.0-rc.1`，并优先使用 `DSH_INSTALL_DIR`；独立环境缺可选 peer 时降级保留客户端 UA |
+| `npm run verify` | 退出码 `0`；语法、生成物一致性及整合工程 **81/81 通过** |
+| `npm run test:upstream:zcode` | 退出码 `0`；**381/381 通过**（含 `std:timer` 注入、旧 `ctx.timer` 不存在时定时器清理和自动领取仍安装，以及归属头行为） |
+| 构建与打包 | `npm pack --pack-destination dist` 的 `prepack` 重建并检查通过，产物 `dist/dsh-connect-suite-1.6.1.tgz`；最终大小与 SHA-256 见 Release 资产 |
+
+**未验收与边界：**状态读取证明整合入口和新宿主装配可用，但本次没有在桌面界面逐项点击、发送新的真实模型推理、等待一个完整定时周期或执行新的 Start Plan 领取；归属覆盖活动宿主 peer 解析实测和请求构造/mock wire 验证，未读取或输出任何凭据。宿主 0.4 移除了旧 Timer 属性，因此 1.6.1 最低要求新 `std:timer` 契约，旧版 DSH 请继续使用 1.6.0。安装或更新后需完全重启宿主，而不仅是刷新页面。
 
 ## v1.6.0（2026-12-27）
 

@@ -14,6 +14,7 @@
  */
 
 import { release as osRelease } from 'node:os'
+import { withDshAttribution } from './attribution.js'
 
 /** ZCode 平台 origin。 */
 export const ZCODE_ORIGIN = 'https://zcode.z.ai'
@@ -156,6 +157,11 @@ export function buildZcodeHeaders(credential, options = {}) {
   if (options.captcha !== undefined) {
     headers['x-aliyun-captcha-verify-param'] = options.captcha.param
     headers['x-aliyun-captcha-verify-region'] = options.captcha.region
+  }
+  // Only provider inference opts in. Business/login calls keep their original
+  // official UA; the combined UA remains a valid product list for gateways.
+  if (options.harnessAttribution === true) {
+    headers['User-Agent'] = withDshAttribution(headers['User-Agent'])
   }
   if (options.extra !== undefined) Object.assign(headers, options.extra)
   return headers

@@ -40,11 +40,11 @@ export const name = 'connect-suite'
  * Hard dependencies are the union of both upstream plugins:
  *   llm    — both providers register adapters here
  *   tools  — zcode status tool / autoclaw management tool
- *   timer  — zcode rate-limit cleanup timer
+ *   std:timer — zcode rate-limit cleanup timer (DSH 0.4+ std namespace)
  * Optional services (webServer, connection, configEditor, attachments, ...)
  * are injected through `ctx.inject` inside each vendored entry.
  */
-export const inject = ['llm', 'tools', 'timer']
+export const inject = ['llm', 'tools', 'std:timer']
 
 /** Upstream revisions merged into this release (also recorded in UPSTREAM.md). */
 export const bundled = Object.freeze({

@@ -142,7 +142,9 @@ export function createFakeContext({ rawConfig = {}, failAdapter = null, captureW
     },
     llm,
     tools,
-    timer,
+    // DSH 0.4 moved the official Timer service into the std namespace.
+    // Deliberately expose no legacy `ctx.timer`: the new facade does not either.
+    std: { timer },
     inject(names, callback) {
       state.injections.push([...names])
       // Most merged tests do not need web routes. Tests that inspect them opt in.

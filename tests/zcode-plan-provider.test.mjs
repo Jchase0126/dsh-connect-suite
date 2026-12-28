@@ -107,7 +107,9 @@ test('ZCode Plan 使用平台登录凭据换官方项目令牌，并直连 Anthr
     assert.equal(messages.url, 'https://open.bigmodel.cn/api/anthropic/v1/messages')
     assert.equal(messages.init.headers.authorization, 'Bearer project-secret')
     assert.equal(messages.init.headers['anthropic-version'], '2023-06-01')
-    assert.equal(messages.init.headers['user-agent'], 'ZCode/4.2.1')
+    // Keep ZCode's official product first; the optional DSH peer appends its
+    // attribution token when resolvable, so accept either standalone or hosted.
+    assert.match(messages.init.headers['user-agent'], /^ZCode\/4\.2\.1(?: deepseek-harness\/\S+ \(\+https?:\/\/\S+\))?$/)
     const body = JSON.parse(messages.init.body)
     assert.equal(body.model, 'GLM-5.4')
     assert.equal(body.stream, true)
