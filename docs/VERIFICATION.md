@@ -1,6 +1,22 @@
 # 验证记录
 
-本文先记录 v1.6.1 的验证，再保留 v1.6.0、v1.5.8、v1.5.7、v1.5.6、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+本文先记录 v1.6.2 的验证，再保留 v1.6.1、v1.6.0、v1.5.8、v1.5.7、v1.5.6、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+
+## v1.6.2（2026-12-31）
+
+适配 DeepSeek Harness **0.4.0-rc.2**：更新宿主声明范围并核对实际升级说明与接口契约。AutoClaw、ZCode Plan、ZCode Start Plan 的业务代码与用户界面没有新增功能；继续使用 1.6.1 的 `std:timer` 接线和推理请求归属。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 真实宿主与声明 | 本机桌面版运行 0.4.0-rc.2；插件管理中 Zcodivity 仍为 enabled/active。`package.json` 的 `engines.dsh` 与可选 peer `@deepseek-ai/dsh-llm` 下界升至 `^0.4.0-rc.2`，两处元数据版本升至 `1.6.2`，没有修改宿主安装文件。此处验证的是运行中的既有模块；新 tgz 安装后须完全重启宿主 |
+| 升级说明核对 | 读取本机安装的 rc.2 `upgrade-guide`：`v0.4.0-rc.1` 无迁移条目，`v0.4.0-rc.2` 的 `new-text-file-permissions` 针对 POSIX 上经宿主文件服务新建的文本默认权限。项目没有经 `ctx.fs` 写文件；插件的选择/偏好文件直接以 Node.js 原子写，敏感凭据写入继续显式限定私有权限，故不适用该迁移，无需改写运行逻辑 |
+| 接口与只读工具冒烟 | 对照活动 `@deepseek-ai/dsh-llm@0.4.0-rc.2` 的 `LlmAdapter`、`registerAdapter`、模型目录与默认模型入口。`zcode_start_plan_status` 返回 `provider: zcode-start-plan`、`adapterRegistered: true`、`error: null`、启用账号 1 个、模型 `GLM-5.4`；`autoclaw_manage` 可读到账号状态与官方模型目录（当时账号过期，`signedIn: false`，不是注册失败）。这两次是只读调用，没有新增真实推理或领取，也未输出凭据 |
+| 活动归属解析 | Electron asar 运行时实际解析 `@deepseek-ai/dsh-llm@0.4.0-rc.2` 的 `userAgent()`：`deepseek-harness/0.4.0-rc.2 (+https://github.com/deepseek-ai/deepseek-harness)`。Start Plan 归属辅助构造 `ZCode/4.2.1 deepseek-harness/0.4.0-rc.2 (+https://github.com/deepseek-ai/deepseek-harness)`，AutoClaw 辅助构造 `AutoClaw/test deepseek-harness/0.4.0-rc.2 (+https://github.com/deepseek-ai/deepseek-harness)`；两个客户端身份与宿主令牌都保留，未验真实上游收件或新推理 |
+| `npm run verify` | 退出码 `0`；语法、生成物一致性及整合工程 **81/81 通过** |
+| `npm run test:upstream:zcode` | 退出码 `0`；ZCode 上游离线回归 **381/381 通过**，含 `std:timer` 注入与归属头行为 |
+| 构建与打包 | `npm pack --pack-destination dist` 的 `prepack` 重建并检查通过，产物 `dist/dsh-connect-suite-1.6.2.tgz`；最终大小与 SHA-256 记录在对应 GitHub Release 资产说明，不把可变摘要写进包内造成自引用 |
+
+**未验收与边界：**没有在重启后的桌面窗口逐项点击 UI、发送新的真实模型推理、等待完整定时周期或执行新的 Start Plan 领取；只读状态调用、活动宿主归属解析与离线回归证明本次可核对的兼容范围，不保证第三方账号状态、额度或远程接口行为。1.6.1 及旧版本的历史验收保留在下方，不代表 1.6.2 的新增推理结果。
 
 ## v1.6.1（2026-12-28）
 

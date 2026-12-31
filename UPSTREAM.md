@@ -16,7 +16,7 @@
 | 本地路径 | `vendor/autoclaw/` | `vendor/zcode-startplan/` |
 | 根 Host 导出登记 | `bundled.autoclaw` = 0.2.0 | `bundled.zcode` = 1.0.13 |
 
-根 `package.json` 的 `dsh.version` 是**整合包自身**版本（当前 `1.6.1`），不要把它和上游版本混在一起。`index.js` 的 `bundled` 常量是运行日志里的上游版本来源，升级上游时要同步更新并跑测试。
+根 `package.json` 的 `dsh.version` 是**整合包自身**版本（当前 `1.6.2`），不要把它和上游版本混在一起。`index.js` 的 `bundled` 常量是运行日志里的上游版本来源，升级上游时要同步更新并跑测试。
 
 快照原始位置来自本次合并工作区中的上游 git 工作树；版本号与仓库元数据取自它们的 `package.json`。根仓库不包含上游的 `.git` 历史。
 
@@ -51,7 +51,7 @@
 - `scripts/build-client.mjs` 与生成的 `client.js`。生成器在构建时把两份 vendor 客户端工厂合并，并在**生成物中**改写包身份常量；`vendor/*/client.js` 文件自身保持上游原样。
 - `tests/*.test.mjs` 与 `tests/helpers.mjs`。
 - 根 `cordis.patch.yml`、`locale/`、`package.json`、`icon.svg`、根 `LICENSE`（取自 ZCode 的 GPLv3 全文）及所有根文档。
-- 当前总版本 `1.6.1`、peer 范围（`@deepseek-ai/dsh-llm ^0.4.0-rc.1`、`@deepseek-ai/cordis ^4.1.0`、`react ^18||^19`）与 DSH 元数据（fiber/bundle id `dsh-connect-suite` / `connect-suite`）。`vendor/zcode-startplan/lib/attribution.js` 是整合层新增的根侧归属辅助，随 vendor 调用。
+- 当前总版本 `1.6.2`、peer 范围（`@deepseek-ai/dsh-llm ^0.4.0-rc.2`、`@deepseek-ai/cordis ^4.1.0`、`react ^18||^19`）与 DSH 元数据（fiber/bundle id `dsh-connect-suite` / `connect-suite`）。`vendor/zcode-startplan/lib/attribution.js` 是整合层新增的根侧归属辅助，随 vendor 调用。
 
 ## 测试现状与已知差异
 

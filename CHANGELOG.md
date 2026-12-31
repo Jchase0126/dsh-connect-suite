@@ -2,6 +2,23 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.2] — 2026-12-31
+
+### DSH 0.4.0-rc.2 兼容
+
+- **更新宿主声明**：`engines.dsh` 与可选 peer `@deepseek-ai/dsh-llm` 的下界升至 `^0.4.0-rc.2`，`package.json` 两处插件元数据版本升至 `1.6.2`。保留 1.6.1 的 `std:timer` / `ctx.std.timer` 定时器接线与推理请求归属逻辑，不修改宿主安装目录，也不放宽到未经核对的版本。
+- **核对 rc.2 实际契约**：对照本机桌面版 `@deepseek-ai/dsh-llm@0.4.0-rc.2`，适配器的注册、模型目录刷新、默认模型与归属相关入口保持兼容。rc.2 升级指南列出的 `new-text-file-permissions` 针对经宿主文件服务创建的 POSIX 文本；本插件的非敏感选择/偏好文件直接使用 Node.js 原子写入，凭据写入继续显式限定私有权限，因此无需新增迁移或改写业务逻辑。独立 ZCode 环境保留缺少可选 peer 时仅发送客户端 UA 的已有降级。
+- **版本边界**：本版是面向 rc.2 的声明更新与回归发布，不是新功能版本。仍使用 DSH 0.4.0-rc.1 可继续使用 1.6.1；DSH 0.3.x 使用 1.6.0。更新后必须完全重启或重新加载宿主，刷新页面不会替换已加载模块。
+
+### 验证
+
+- `npm run verify`：**81/81 通过**，语法与 `client.js` 生成物一致性检查通过；`npm run test:upstream:zcode`：**381/381 通过**。
+- **活动 rc.2 归属实测**：在 Electron asar 运行时中加载本机 `@deepseek-ai/dsh-llm@0.4.0-rc.2`，两个归属辅助均优先解析 `DSH_INSTALL_DIR` 指向的活动宿主。ZCode 得到 `ZCode/4.2.1 deepseek-harness/0.4.0-rc.2 (+https://github.com/deepseek-ai/deepseek-harness)`，AutoClaw 得到 `AutoClaw/test deepseek-harness/0.4.0-rc.2 (+https://github.com/deepseek-ai/deepseek-harness)`；保留各自客户端产品，并追加活动宿主令牌。
+- **真实桌面 rc.2 只读验证**：插件管理记录 Zcodivity 为 enabled/active；运行中的 rc.2 工具目录可调用 `zcode_start_plan_status`，返回 `provider: zcode-start-plan`、`adapterRegistered: true`、`error: null`、启用账号 1 个与模型 `GLM-5.4`；`autoclaw_manage` 可读到账号状态与官方模型目录（当时账号过期，`signedIn: false`，不作为兼容失败）。这些是既有运行模块的只读状态验证，没有发送新推理、执行领取或输出凭据。
+- `npm pack --pack-destination dist` 的 `prepack` 重建并检查，产物 `dist/dsh-connect-suite-1.6.2.tgz`；最终大小与 SHA-256 见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+
+**未验收与边界：**本轮没有在重启后逐项点击桌面界面、发送新的真实模型推理、等待完整定时周期或执行新的 Start Plan 领取；也未伪造新的真实宿主调用。运行时兼容范围以 rc.2 的实际契约核对、活动归属解析与离线回归为准，上游账号状态和远程服务行为不在本版保证内。
+
 ## [1.6.1] — 2026-12-28
 
 ### DSH 0.4.0-rc.1 兼容
