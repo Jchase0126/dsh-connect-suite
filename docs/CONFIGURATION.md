@@ -9,7 +9,7 @@
 }
 ```
 
-在插件行里它位于 `config` 字段下。通常建议通过 Zcodivity 设置中的 AutoClaw / ZCode Plan / ZCode Start Plan 页签修改对应配置；手动编辑时请保留嵌套结构。两个子树都可省略，空对象解析为各自上游默认值。顶层只允许 `autoclaw`、`zcode`；任何旧的原版平铺字段都会被拒绝并提示放到对应子树。ZCode Plan（官方付费套餐）没有独立配置项、独立凭据或独立账号池：它的状态只读官方 ZCode 的本机缓存，模型选择单独保存在 `zcode` 数据目录下的 `zcode-plan-selection.json`，付费适配器复用现有账号池中已识别的付费账号，不能加入 Start Plan 免费账号池。
+在插件行里它位于 `config` 字段下。通常建议通过 Zcodivity 设置中的 ZCode Plan / ZCode Start Plan / AutoClaw 页签（AutoClaw 在最右侧）修改对应配置；手动编辑时请保留嵌套结构。两个子树都可省略，空对象解析为各自上游默认值。顶层只允许 `autoclaw`、`zcode`；任何旧的原版平铺字段都会被拒绝并提示放到对应子树。ZCode Plan（官方付费套餐）没有独立配置项、独立凭据或独立账号池：它的状态只读官方 ZCode 的本机缓存，模型选择单独保存在 `zcode` 数据目录下的 `zcode-plan-selection.json`，付费适配器复用现有账号池中已识别的付费账号，不能加入 Start Plan 免费账号池。
 
 ## ZCode Plan 偏好与 DSH 默认模型（v1.6.0）
 

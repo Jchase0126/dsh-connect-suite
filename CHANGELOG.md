@@ -2,6 +2,22 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.3] — 2026-12-31
+
+### 页签布局
+
+- **AutoClaw 移至最右侧**：Zcodivity 设置页顶部从左到右调整为 **ZCode Plan / ZCode Start Plan / AutoClaw**。只修改 `src/client-shell.js` 的页签展示顺序，不改变三个页签的内容、设置入口、DSH 0.4.0-rc.2 兼容声明或任何供应商的业务逻辑。
+- **保留原默认页与懒加载**：首次打开仍默认选中并只挂载 AutoClaw（现在位于最右侧）；ZCode Plan / ZCode Start Plan 仍在首次访问时才加载，访问后保持挂载，切换不丢草稿。ARIA 关联、左右方向键及 Home / End 按新视觉顺序工作，方向键在首尾之间循环。
+- **回归与版本元数据**：更新 `tests/client.test.mjs` 的三页签顺序、选中状态、ARIA、点击切换与方向键循环断言；重建根 `client.js`（319438 字节），`package.json` 两处插件元数据版本升至 `1.6.3`。
+
+### 验证
+
+- `npm run verify`：**81/81 通过**，其中三页签壳层回归验证了最右侧 AutoClaw 的初始选中、从最右侧按方向键循环回 ZCode Plan，以及切换后双方面板仍保持挂载。
+- `npm run test:upstream:zcode`：**381/381 通过**；本次未修改 ZCode/AutoClaw 上游或付费推理业务代码。
+- `npm pack --pack-destination dist`：`prepack` 自动重建并检查通过，产物 `dist/dsh-connect-suite-1.6.3.tgz`；实际大小与 SHA-256 见对应 GitHub Release 资产说明。
+
+**未验收与边界：**本次为客户端壳层布局与离线组件回归，没有在运行中的桌面窗口手动点击新布局；已加载旧版的桌面宿主需完全重启或重新加载插件后才会替换浏览器客户端。仅页签位置变化，付费 ZCode Plan 与赠送 ZCode Start Plan 的隔离、AutoClaw 积分与账号操作均未改变。
+
 ## [1.6.2] — 2026-12-31
 
 ### DSH 0.4.0-rc.2 兼容

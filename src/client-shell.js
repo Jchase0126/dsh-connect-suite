@@ -680,14 +680,15 @@ const __suite = (() => {
     const { autoclaw, zcode, t } = props
     const [active, setActive] = React.useState('autoclaw')
     // Lazy-mount ZCode on first visit, then keep both panels mounted so hidden
-    // forms/drafts survive switching. AutoClaw starts mounted as the default view.
+    // forms/drafts survive switching. AutoClaw stays mounted as the default view,
+    // with its tab placed last in the navigation order.
     const [visitedZcode, setVisitedZcode] = React.useState(false)
     const [visitedZcodePlan, setVisitedZcodePlan] = React.useState(false)
     const baseId = React.useId()
     const tabs = [
-      { id: 'autoclaw', label: t('tab.autoclaw') },
       { id: 'zcode-plan', label: t('tab.zcodePlan') },
       { id: 'zcode', label: zcode.label },
+      { id: 'autoclaw', label: t('tab.autoclaw') },
     ]
     const choose = id => {
       if (id === 'zcode') setVisitedZcode(true)

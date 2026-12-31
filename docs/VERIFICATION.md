@@ -1,6 +1,21 @@
 # 验证记录
 
-本文先记录 v1.6.2 的验证，再保留 v1.6.1、v1.6.0、v1.5.8、v1.5.7、v1.5.6、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+本文先记录 v1.6.3 的验证，再保留 v1.6.2、v1.6.1、v1.6.0、v1.5.8、v1.5.7、v1.5.6、v1.5.5、v1.5.4、v1.5.3、v1.5.2、v1.5.1、v1.5.0、v1.4.0、v1.3.2、v1.3.1、v1.3.0、v1.2.4、v1.2.2、v1.2.1、v1.2.0、v1.1.0 与 v1.0.0 的历史验收记录。所有结果只对当时环境与提交有效，不是对未来宿主或上游版本的保证。
+
+## v1.6.3（2026-12-31）
+
+调整 Zcodivity 设置页的页签布局：从左到右改为 **ZCode Plan / ZCode Start Plan / AutoClaw**，AutoClaw 位于最右侧。首次打开仍默认选中并只挂载 AutoClaw；ZCode 两个页签仍首次访问才挂载，切换后保留状态。不更改宿主声明、账号池、凭据、模型通道或上游代码。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 变更范围 | `src/client-shell.js` 仅重排 `tabs` 数组并更新注释；`tests/client.test.mjs` 更新三页签顺序、ARIA、选中状态、点击和键盘回归；`package.json` 两处元数据版本升至 `1.6.3`。未改 DSH 安装目录、上游目录或后端逻辑 |
+| 三页签壳层回归 | `one settings entry keeps all three distinct views alive while switching tabs lazily` 通过：左到右标签为 ZCode Plan / ZCode Start Plan / AutoClaw；初始仅最右侧 AutoClaw 的 `aria-selected` 为 true 且面板已挂载；首次访问 Start Plan 才挂载 ZCode 面板，之后两面板保持挂载；点击和 ARIA 的 `aria-controls` / `aria-labelledby` 对应新顺序；从最右侧 AutoClaw 按 ArrowRight 首尾循环选中左侧 ZCode Plan |
+| 客户端生成物 | `node scripts/build-client.mjs` 重建根 `client.js` 为 319438 字节；`npm run check` 验证语法与确定性生成物一致 |
+| `npm run verify` | 退出码 `0`；整合工程 **81/81 通过** |
+| `npm run test:upstream:zcode` | 退出码 `0`；ZCode 上游离线回归 **381/381 通过**，本次未修改上游文件 |
+| 构建与打包 | `npm pack --pack-destination dist` 的 `prepack` 重建并检查通过，产物 `dist/dsh-connect-suite-1.6.3.tgz`；最终大小与 SHA-256 见对应 GitHub Release 资产说明 |
+
+**未验收与边界：**本轮完成了生成客户端的离线组件回归与完整验证，没有在运行中的桌面窗口手动点击新布局；只调整页签位置，不涉及任何真实付费推理、AutoClaw 额度操作、Start Plan 领取或桌面端重启。已加载旧版的桌面端须完全重启或重新加载插件才会显示 1.6.3 的新顺序。
 
 ## v1.6.2（2026-12-31）
 

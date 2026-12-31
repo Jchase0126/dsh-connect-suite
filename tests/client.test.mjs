@@ -318,27 +318,28 @@ test('one settings entry keeps all three distinct views alive while switching ta
   assert.equal(initial.some(node => node.props && node.props['data-connect-suite'] === 'settings'), true)
   const initialTabs = tabsOf(initial)
   assert.equal(initialTabs.length, 3)
-  assert.deepEqual(initialTabs.map(tab => tab.children.join('')), ['connect-suite-settings:tab.autoclaw', 'connect-suite-settings:tab.zcodePlan', 'ZCode Start Plan'])
-  assert.equal(initialTabs[0].props['aria-selected'], true)
+  assert.deepEqual(initialTabs.map(tab => tab.children.join('')), ['connect-suite-settings:tab.zcodePlan', 'ZCode Start Plan', 'connect-suite-settings:tab.autoclaw'])
+  assert.equal(initialTabs[0].props['aria-selected'], false)
   assert.equal(initialTabs[1].props['aria-selected'], false)
-  assert.equal(initialTabs[2].props['aria-selected'], false)
-  assert.equal(initialTabs[0].props.id.endsWith('-autoclaw-tab'), true)
-  assert.equal(initialTabs[1].props.id.endsWith('-zcode-plan-tab'), true)
-  assert.equal(initialTabs[2].props.id.endsWith('-zcode-tab'), true)
-  // AutoClaw is the default view. Neither ZCode view is mounted until first
+  assert.equal(initialTabs[2].props['aria-selected'], true)
+  assert.equal(initialTabs[0].props.id.endsWith('-zcode-plan-tab'), true)
+  assert.equal(initialTabs[1].props.id.endsWith('-zcode-tab'), true)
+  assert.equal(initialTabs[2].props.id.endsWith('-autoclaw-tab'), true)
+  // AutoClaw is still the default view, placed at the far right of the tab
+  // bar. Neither ZCode view is mounted until first
   // selected, so opening settings sends no ZCode account or cache requests.
   assert.equal(initial.some(node => node.type === props.autoclaw.component), true)
   assert.equal(initial.some(node => node.type === props.zcode.component), false)
   assert.equal(panelsOf(initial).length, 1)
   assert.equal(panelsOf(initial)[0].props.hidden, false)
-  assert.equal(initialTabs[0].props['aria-controls'], panelsOf(initial)[0].props.id)
-  assert.equal(panelsOf(initial)[0].props['aria-labelledby'], initialTabs[0].props.id)
+  assert.equal(initialTabs[2].props['aria-controls'], panelsOf(initial)[0].props.id)
+  assert.equal(panelsOf(initial)[0].props['aria-labelledby'], initialTabs[2].props.id)
 
-  initialTabs[2].props.onClick()
+  initialTabs[1].props.onClick()
   const zcodeView = flatten(render(shell, props))
   const zcodeTabs = tabsOf(zcodeView)
   const zcodePanels = panelsOf(zcodeView)
-  assert.equal(zcodeTabs[2].props['aria-selected'], true)
+  assert.equal(zcodeTabs[1].props['aria-selected'], true)
   assert.equal(zcodePanels.length, 2)
   const autoPanel = zcodePanels.find(panel => panel.props.className.includes('dcs-view-autoclaw'))
   const zPanel = zcodePanels.find(panel => panel.props.className.includes('dcs-view-zcode'))
@@ -348,11 +349,11 @@ test('one settings entry keeps all three distinct views alive while switching ta
   assert.equal(zcodeView.some(node => node.type === props.autoclaw.component), true)
   assert.equal(zcodeView.some(node => node.type === props.zcode.component), true)
   assert.equal(zPanel.props.id.endsWith('-zcode-panel'), true)
-  assert.equal(zPanel.props['aria-labelledby'], zcodeTabs[2].props.id)
+  assert.equal(zPanel.props['aria-labelledby'], zcodeTabs[1].props.id)
 
-  zcodeTabs[0].props.onClick()
+  zcodeTabs[2].props.onClick()
   const backToAuto = flatten(render(shell, props))
-  assert.equal(tabsOf(backToAuto)[0].props['aria-selected'], true)
+  assert.equal(tabsOf(backToAuto)[2].props['aria-selected'], true)
   assert.equal(panelsOf(backToAuto).find(panel => panel.props.className.includes('dcs-view-autoclaw')).props.hidden, false)
   assert.equal(panelsOf(backToAuto).find(panel => panel.props.className.includes('dcs-view-zcode')).props.hidden, true)
   assert.equal(backToAuto.some(node => node.type === props.zcode.component), true, 'ZCode remains lazily visited only once')
@@ -360,14 +361,14 @@ test('one settings entry keeps all three distinct views alive while switching ta
   // Arrow keys switch and move the controlled selection (focus itself is
   // delegated to the real tab DOM when available).
   let prevented = false
-  tabsOf(backToAuto)[0].props.onKeyDown({
+  tabsOf(backToAuto)[2].props.onKeyDown({
     key: 'ArrowRight',
     preventDefault() { prevented = true },
     currentTarget: { parentElement: null },
   })
   const afterKey = flatten(render(shell, props))
   assert.equal(prevented, true)
-  assert.equal(tabsOf(afterKey)[1].props['aria-selected'], true, 'ArrowRight moves from AutoClaw to the distinct paid ZCode Plan view')
+  assert.equal(tabsOf(afterKey)[0].props['aria-selected'], true, 'ArrowRight wraps from the rightmost AutoClaw tab to ZCode Plan')
 
   cleanup()
   fake.dispose()
