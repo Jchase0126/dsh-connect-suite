@@ -181,6 +181,24 @@ test('ZCode Plan 保留具体 HTTP 错误文案：413 提示压缩上下文，42
   }
 })
 
+test('付费目录、会话解析和请求不沿用赠送通道的百万窗口与 128k 输出', async () => {
+  const mock = metadataFetch()
+  const ids = ['GLM-5.4', 'GLM-5.3', 'GLM-5.3-Flash', 'GLM-5.2']
+  const service = createZcodePlanProvider({ accounts, readSelection: async () => ids, fetchImpl: mock.fetchImpl, readPreferences: neutralPreferences })
+  try {
+    const models = await service.adapter.listModels(ZCODE_PLAN_PROVIDER)
+    assert.equal(models.length, ids.length)
+    for (const model of models) {
+      assert.equal(model.context.contextWindow, 128000)
+      assert.equal(model.defaultMaxTokens, 32768)
+      const prepared = await service.adapter.prepareCall(ZCODE_PLAN_PROVIDER, model.id)
+      assert.equal(prepared.model.context.contextWindow, 128000)
+    }
+    for (const maxTokens of [128000, undefined, 1024]) await collect(service.adapter, 'GLM-5.4', { maxTokens })
+    assert.deepEqual(mock.calls.filter(c => c.url.endsWith('/messages')).map(c => JSON.parse(c.init.body).max_tokens), [32768, 32768, 1024])
+  } finally { await service.dispose() }
+})
+
 test('ZCode Plan 将真实 1261 拒绝归为上下文超限，不换账号重试也不泄漏上游详情', async () => {
   const upstream = JSON.stringify({
     type: 'error',

@@ -350,10 +350,10 @@ export class ZcodePlanClient {
   async mintCaptcha(signal) {
     const cooldown = this.#backoff.remainingMs(this.#now())
     if (cooldown > 0) {
-      throw new Error(
+      throw Object.assign(new Error(
         `captcha 产出处于冷却中（连续 ${this.#backoff.failureStreak} 次失败），约 ${Math.ceil(cooldown / 1000)} 秒后可重试。` +
         '这通常意味着设备信誉不足（上游把无感验证降级为滑块），继续重试只会让信誉更差。',
-      )
+      ), { code: 'CAPTCHA_COOLDOWN', captchaRetryAfterMs: cooldown })
     }
     const config = await this.#resolveCaptchaConfig()
     try {
@@ -364,8 +364,12 @@ export class ZcodePlanClient {
       }
       return { param: outcome.param, region: config.region ?? 'cn' }
     } catch (error) {
-      this.#backoff.noteFailure(this.#now())
-      throw error
+      const retryAfterMs = this.#backoff.noteFailure(this.#now())
+      const failure = error instanceof Error ? error : new Error(String(error))
+      // 调用方（如手动领取路由）据此识别「已经进入冷却」：不要再立刻重试，
+      // 更不能用第二次调用的冷却报错覆盖第一次的真实产出错误。
+      failure.captchaRetryAfterMs = retryAfterMs
+      throw failure
     }
   }
 

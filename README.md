@@ -25,7 +25,7 @@
 - **DSH 0.4.0-rc.2（1.6.2 基线，1.6.3 继续兼容）**：`npm run verify` 的语法、生成物一致性与整合工程回归 **81/81 通过**；`npm run test:upstream:zcode` 的 ZCode 上游离线回归 **381/381 通过**。回归继续覆盖三页签、付费/赠送隔离、真实付费适配器契约与流、DSH 消息协议转换、凭据/错误脱敏、偏好读写，以及 `std:timer` 定时器和请求归属。
 - **活动 rc.2 归属实测**：在可读取活动 Electron asar 安装的运行时中调用两个归属辅助，均解析到本机 `@deepseek-ai/dsh-llm@0.4.0-rc.2` 的 `deepseek-harness/0.4.0-rc.2 (+https://github.com/deepseek-ai/deepseek-harness)`；ZCode 保留 `ZCode/4.2.1`、AutoClaw 保留 `AutoClaw/test` 前缀。归属优先解析 `DSH_INSTALL_DIR`，不会被源码链接环境的旧依赖副本干扰。
 - **真实桌面 rc.2 只读验证**：本机桌面宿主升级到 0.4.0-rc.2 后，Zcodivity 在插件管理中仍为 enabled/active；`zcode_start_plan_status` 返回 `provider: zcode-start-plan`、`adapterRegistered: true`、`error: null`、启用账号 1 个与模型 `GLM-5.4`；`autoclaw_manage` 可读到账号状态与官方模型目录（当时账号过期，`signedIn: false`）。这是对运行中的既有模块做只读状态验收，不是新的推理或领取调用。
-- `npm pack` 为 1.6.3 生成 `dsh-connect-suite-1.6.3.tgz`（`prepack` 自动重建客户端并检查通过）；当前最低宿主为 0.4.0-rc.2。构建产物实际大小与 SHA-256 记录在对应 GitHub Release 的资产说明。
+- **1.6.4**：付费通道采用 128,000 token 本地窗口预算和 32,768 token 输出上限（不是官方容量声明）。旧会话若已报 1261，请重启宿主后先压缩历史或新建会话。赠送领取失败会显示验证原因与冷却时间。
 - **历史版本记录**：1.6.1 曾在 DSH 0.4.0-rc.1 实机加载并返回 AutoClaw 已登录与 ZCode 启用账号；AutoClaw 离线回归 **87/87**，历史 DSH 0.3 图片契约回归 **101/101**，以及以下真实付费调用记录只代表当时环境，不作为 1.6.2 新增推理的验收。
 - **历史真实本机探测**：`/api/zcode-start-plan/paid-accounts` 曾正确识别 BigModel 付费账号并返回额度且未泄露凭据；官方目录返回付费候选模型；付费通道曾真实调用 `GLM-5.4` 返回「可用」与 `stop`；1.5.7 曾以 `GLM-5.3-Flash` 验证含工具历史的付费协议。这些不是桌面窗口中的整段旧会话续跑验收。
 
@@ -53,10 +53,10 @@ dsh plugin --profile <你的profile> add github:Jchase0126/dsh-connect-suite
 
 **B. 从 Release 的 `.tgz` 安装（适合桌面 GUI）**
 
-从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.6.3.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
+从 [Releases](https://github.com/Jchase0126/dsh-connect-suite/releases) 下载最新 `dsh-connect-suite-1.6.4.tgz`，在 DSH 的“插件 → 添加插件”里选择该文件；或使用 CLI：
 
 ```bash
-dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.6.3.tgz
+dsh plugin --profile <你的profile> add ./dsh-connect-suite-1.6.4.tgz
 ```
 
 **C. 从源码目录安装（推荐给后续迭代）**

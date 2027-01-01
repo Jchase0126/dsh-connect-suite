@@ -420,6 +420,35 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 把领取结果整理成一条可读反馈。
+     * captcha 失败时还没有发出领取请求，且 Host 可能带上真实冷却时间：
+     * 这里不伪造 HTTP 状态，也不把内部错误码当成用户错误。
+     */
+    function formatClaimFeedback(item) {
+      if (item.ok === true) {
+        return `✓ 领取成功${item.alreadyClaimed === true ? '（此前已领过，幂等）' : ''}`
+      }
+      if (item.code === 'RISK_BLOCKED') {
+        return '⚠ 上游风控拦截（3012，非额度问题）：已自动清除本账号限流标记，可立即重试'
+      }
+      const reason = item.message ?? item.error ?? '未知原因'
+      if (item.code === 'CAPTCHA_FAILED') {
+        const retryAfterMs = Number(item.retryAfterMs)
+        const wait = Number.isFinite(retryAfterMs) && retryAfterMs > 0 && !reason.includes('后可重试')
+          ? `（约 ${Math.ceil(retryAfterMs / 1000)} 秒后可再次尝试）`
+          : ''
+        return `⚠ 领取未开始：${reason}${wait}`
+      }
+      if (item.code !== undefined && item.code !== null) {
+        return `✗ code ${item.code}：${reason}`
+      }
+      if (item.httpStatus !== undefined && item.httpStatus !== null && item.httpStatus !== '') {
+        return `✗ HTTP ${item.httpStatus}：${reason}`
+      }
+      return `✗ ${reason}`
+    }
+
+    /**
      * 一条官方实时额度窗口（只读）。与账号余额桶分开展示：
      * 这里是上游按 5 小时/周给出的实时配额，余额桶是池子自己记录的赠送/订阅额度。
      */
@@ -1491,23 +1520,13 @@ window.__ModuleLoader__.load({
                       )
                     : null,
                   slot.loading === true
-                    ? h('span', { className: 'zsp-muted' }, '领取中…（captcha 失败会自动重试一次）')
+                    ? h('span', { className: 'zsp-muted' }, '领取中…（正在生成本机验证）')
                     : slot.results !== undefined
                       ? h(
                           'span',
                           { className: 'zsp-claim-feedback', 'data-claim-feedback': 'true' },
                           slot.results
-                            .map((item) => {
-                              /** 忠实回传服务端裁决，不做含糊翻译。 */
-                              if (item.ok === true) {
-                                return `✓ 领取成功${item.alreadyClaimed === true ? '（此前已领过，幂等）' : ''}`
-                              }
-                              if (item.code === 'RISK_BLOCKED') {
-                                return '⚠ 上游风控拦截（3012，非额度问题）：已自动清除本账号限流标记，可立即重试'
-                              }
-                              const code = item.code !== undefined ? `code ${item.code}` : `HTTP ${item.httpStatus}`
-                              return `✗ ${code}：${item.message ?? item.error ?? '未知原因'}`
-                            })
+                            .map(formatClaimFeedback)
                             .join('；'),
                         )
                       : slot.error !== undefined

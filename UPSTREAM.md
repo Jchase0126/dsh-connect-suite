@@ -4,6 +4,8 @@
 
 ## 当前快照
 
+1.6.4 本地差异：ZCode Start Plan 的 plan-client、manage-routes 和客户端共同传递验证冷却时间，相关路由与展示测试需在同步时保留。
+
 | 项目 | AutoClaw | ZCode Start Plan |
 | --- | --- | --- |
 | 包名 | `dsh-connect-autoclaw` | `dsh-zcode-startplan` |

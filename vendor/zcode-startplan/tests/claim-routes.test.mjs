@@ -15,6 +15,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { makeManageRoutes } from '../lib/manage-routes.js'
+import { ZcodePlanClient } from '../lib/plan-client.js'
 
 /** 极简 req/res 桩：够 readJsonBody / writeJson 用。 */
 function makeReqRes({ method = 'GET', url = '/', body } = {}) {
@@ -325,6 +326,49 @@ test('/claim: captcha 首次失败、第二次成功 → 正常领取（对应"�
   assert.equal(res.body.ok, true)
   assert.deepEqual(calls.claim, ['plan-high'])
   assert.equal(calls.captchaHeaders[0], 'param-retry-2', '使用重试拿到的 param')
+})
+
+test('/claim: 真实客户端首败已进入冷却 → 只产出一次，保留首次原因，不拿冷却报错覆盖', async () => {
+  let mintCalls = 0
+  const minter = {
+    async fetchConfig() {
+      return { region: 'cn' }
+    },
+    async mint() {
+      mintCalls += 1
+      throw new Error('captcha 产出失败（stage=slider, err=600001）')
+    },
+  }
+  const now = 1_000_000
+  const client = new ZcodePlanClient({
+    pool,
+    minter,
+    now: () => now,
+    fetchImpl: async () => {
+      throw new Error('captcha 没拿到，不应访问任何上游接口')
+    },
+  })
+  const routes = buildRoutes(client)
+  const post = () => call(routes, '/api/zcode-start-plan/claim', {
+    method: 'POST',
+    body: { id: 'acc-1', planId: 'plan-high' },
+  })
+
+  const first = await post()
+  assert.equal(mintCalls, 1, '真实 minter 已内建两次尝试，路由不能再立即打第二次')
+  assert.equal(first.body.ok, false)
+  assert.equal(first.body.results[0].code, 'CAPTCHA_FAILED')
+  assert.equal(first.body.results[0].retryAfterMs, 60_000)
+  assert.match(first.body.results[0].error, /尝试 1 次.*stage=slider/)
+  assert.doesNotMatch(first.body.results[0].error, /冷却中/, '首次失败不能被第二次调用的冷却错误盖掉')
+  assert.equal(client.observability().captchaFailureStreak, 1)
+
+  const second = await post()
+  assert.equal(mintCalls, 1, '冷却期内再次点击也不能调用 minter')
+  assert.equal(second.body.results[0].code, 'CAPTCHA_FAILED')
+  assert.equal(second.body.results[0].retryAfterMs, 60_000)
+  assert.match(second.body.results[0].error, /尝试 1 次.*冷却中/)
+  assert.equal(client.observability().captchaFailureStreak, 1, '无效重试不能把失败计数越推越高')
 })
 
 test('/claim: 1005（领完）原样回传业务码，不吞成含糊失败', async () => {

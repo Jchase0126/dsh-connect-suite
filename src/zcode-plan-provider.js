@@ -154,20 +154,22 @@ export async function getCodingPlanAccessToken({ account, fetchImpl = globalThis
   }
 }
 
+// Start Plan 的窗口实测值不适用于 Coding Plan。使用本地保守预算，交由宿主管理历史。
+const paidBudget = { contextWindow: 128_000, maxTokens: 32_768 }
+
 function metadataFor(id) {
   const known = ZCODE_FALLBACK_MODELS.find(model => model.id === id)
   if (known !== undefined) {
     return {
       id,
       name: known.name,
-      contextWindow: known.contextWindow,
-      maxTokens: known.maxTokens,
+      ...paidBudget,
       supportsImage: known.supportsImage !== false,
       reasoningLevels: known.reasoningLevels,
       defaultReasoningLevel: known.defaultReasoningLevel,
     }
   }
-  return { id, name: id, contextWindow: 128_000, maxTokens: 32_768, supportsImage: false, reasoningLevels: [], defaultReasoningLevel: undefined }
+  return { id, name: id, ...paidBudget, supportsImage: false, reasoningLevels: [], defaultReasoningLevel: undefined }
 }
 
 function toModelInfo(provider, model) {
@@ -335,10 +337,11 @@ export function createZcodePlanProvider(options = {}) {
           if (accounts.length === 0) throw Object.assign(new Error('no candidate account'), { code: 'AUTH' })
           const resolvedImages = await resolveImages(callOptions.messages ?? [], { resolveAttachments, signal: callOptions.signal })
           const effectiveEffort = callOptions?.reasoningEffort ?? info.reasoning?.defaultEffort ?? info.defaultReasoningLevel
-          const body = buildZcodePlanBody({ ...callOptions, model: info.id, reasoningEffort: effectiveEffort }, {
+          const maxTokens = Number.isSafeInteger(callOptions.maxTokens) && callOptions.maxTokens > 0
+            ? Math.min(callOptions.maxTokens, info.maxTokens) : info.maxTokens
+          const body = buildZcodePlanBody({ ...callOptions, maxTokens, model: info.id, reasoningEffort: effectiveEffort }, {
             supportsImages: info.supportsImage !== false,
             resolvedImages,
-            maxTokens: callOptions.maxTokens,
             responseDetail: preference.responseDetail,
             onDrop: type => log(`[zcode-plan] normalized history dropped ${type}`),
           })

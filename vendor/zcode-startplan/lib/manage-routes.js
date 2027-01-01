@@ -1120,14 +1120,34 @@ export function makeManageRoutes(deps) {
         captcha = await deps.client.mintCaptcha()
         break
       } catch (error) {
-        if (attempt === 1) {
-          writeJson(res, 200, {
-            ok: false,
-            results: [{ planId, ok: false, error: `captcha 产出失败（尝试 ${attempts} 次）：${messageOf(error)}` }],
-          })
-          return
+        const retryAfterMs =
+          typeof error?.captchaRetryAfterMs === 'number' && Number.isFinite(error.captchaRetryAfterMs) && error.captchaRetryAfterMs > 0
+            ? Math.ceil(error.captchaRetryAfterMs)
+            : undefined
+        /**
+         * 真实 ZcodePlanClient 在第一次产出失败后已经进入冷却（并可能已在
+         * CaptchaMinter 内部尝试过重试）。此时再调用一次只会立刻抛「冷却中」，
+         * 既拿不到 captcha，又会把第一次真正的失败原因盖掉。
+         * 保留第一次错误直接返回；冷却结束后用户再点一次即可。
+         * 没有冷却标记的普通客户端仍保留历史的一次原地重试。
+         */
+        if (attempt === 0 && retryAfterMs === undefined) {
+          await new Promise((resolve) => setTimeout(resolve, 800))
+          continue
         }
-        await new Promise((resolve) => setTimeout(resolve, 800))
+        const detail = messageOf(error)
+        writeJson(res, 200, {
+          ok: false,
+          results: [{
+            planId,
+            ok: false,
+            code: 'CAPTCHA_FAILED',
+            error: `captcha 产出失败（尝试 ${attempts} 次）：${detail}`,
+            message: detail,
+            ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          }],
+        })
+        return
       }
     }
 

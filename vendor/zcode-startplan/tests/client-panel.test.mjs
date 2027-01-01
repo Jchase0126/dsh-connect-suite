@@ -159,7 +159,7 @@ function extractFunction(name) {
 function buildPanel() {
   const helpers = [
     'formatReset', 'formatEffective', 'autoClaimSeenNote', 'formatPendingUnits', 'formatRemaining', 'formatTokens', 'channelLabel',
-    'quotaLimitMeta', 'formatQuotaAmount', 'usageRemainingPercent', 'formatQuotaClock', 'startPlanPeriodLabel',
+    'quotaLimitMeta', 'formatQuotaAmount', 'usageRemainingPercent', 'formatQuotaClock', 'formatClaimFeedback', 'startPlanPeriodLabel',
   ].map(extractFunction).join('\n')
   const quota = extractFunction('QuotaMeter')
   const usageLimitRow = extractFunction('UsageLimitRow')
@@ -202,7 +202,7 @@ function buildPanel() {
       AccountCard, OtherPlanAccountCard, QuotaMeter, ClaimSection, TotalQuota, DistributionKeysSection,
       UsageLimitRow, ResetStatusBlock, UsageStatusBlock, StartPlanPreview, StartPlanActual,
       formatEffective, formatPendingUnits, formatRemaining, formatTokens,
-      quotaLimitMeta, formatQuotaAmount, usageRemainingPercent, formatQuotaClock, startPlanPeriodLabel,
+      quotaLimitMeta, formatQuotaAmount, usageRemainingPercent, formatQuotaClock, formatClaimFeedback, startPlanPeriodLabel,
     }
   `
   // eslint-disable-next-line no-new-func
@@ -1567,4 +1567,45 @@ test('ClaimSection/Panel 源码：探测结果传入 Start Plan 预览，账号�
   assert.match(panelSrc, /setUsages\(\(prev\)\s*=>\s*\(\{[\s\S]{0,120}\[item\.id\]:\s*\{ loading: false, ok: true, quota: data\.quota, reset: data\.reset \}/)
   assert.match(panelSrc, /usage:\s*usages\[account\.id\]/, '每个账号卡取自己的实时额度状态')
   assert.match(panelSrc, /const \[usages, setUsages\] = useState\(\{\}\)/)
+})
+
+test('formatClaimFeedback: captcha 失败不伪造 HTTP 状态，并给出真实冷却提示', () => {
+  const { formatClaimFeedback } = buildPanel()
+
+  assert.equal(formatClaimFeedback({ ok: true }), '✓ 领取成功')
+  assert.equal(formatClaimFeedback({ ok: true, alreadyClaimed: true }), '✓ 领取成功（此前已领过，幂等）')
+  assert.match(formatClaimFeedback({ ok: false, code: 'RISK_BLOCKED' }), /上游风控拦截/)
+
+  const first = formatClaimFeedback({
+    ok: false,
+    code: 'CAPTCHA_FAILED',
+    error: 'captcha 产出失败（尝试 1 次）：captcha 产出失败（stage=slider）',
+    message: 'captcha 产出失败（stage=slider）',
+    retryAfterMs: 60_000,
+  })
+  assert.equal(first, '⚠ 领取未开始：captcha 产出失败（stage=slider）（约 60 秒后可再次尝试）')
+  assert.doesNotMatch(first, /HTTP undefined|undefined|NaN/)
+
+  const cooldown = formatClaimFeedback({
+    ok: false,
+    code: 'CAPTCHA_FAILED',
+    error: 'captcha 产出失败（尝试 1 次）：captcha 产出处于冷却中（连续 1 次失败），约 60 秒后可重试。',
+    message: 'captcha 产出处于冷却中（连续 1 次失败），约 60 秒后可重试。',
+    retryAfterMs: 60_000,
+  })
+  assert.match(cooldown, /^⚠ 领取未开始：captcha 产出处于冷却中/)
+  assert.equal((cooldown.match(/约 60 秒后可重试/g) ?? []).length, 1, '已有冷却文案不重复追加')
+
+  assert.equal(formatClaimFeedback({ ok: false, code: 1005, httpStatus: 200, message: '已领完' }), '✗ code 1005：已领完')
+  assert.equal(formatClaimFeedback({ ok: false, httpStatus: 502, message: '上游不可用' }), '✗ HTTP 502：上游不可用')
+  const noStatus = formatClaimFeedback({ ok: false, error: '未知的响应形状' })
+  assert.equal(noStatus, '✗ 未知的响应形状')
+  assert.doesNotMatch(noStatus, /undefined/)
+})
+
+test('ClaimSection 源码：领取结果统一经 formatClaimFeedback 展示，不再无条件拼 HTTP 状态', () => {
+  const claimSrc = extractFunction('ClaimSection')
+  assert.match(claimSrc, /\.map\(formatClaimFeedback\)/)
+  assert.doesNotMatch(claimSrc, /HTTP \$\{item\.httpStatus\}/)
+  assert.doesNotMatch(claimSrc, /captcha 失败会自动重试一次/, '真实客户端失败后进入 60 秒冷却，不能在加载文案里承诺自动重试')
 })
