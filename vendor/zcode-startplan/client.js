@@ -2446,7 +2446,11 @@ window.__ModuleLoader__.load({
       const usageLabel = Number.isFinite(shown?.usedRatio)
         ? ` · 已用 ${Number((Math.max(0, Math.min(1, shown.usedRatio)) * 100).toFixed(1))}%`
         : ''
-      const label = shown !== undefined
+      const recovery = routing?.reconnect
+      const label = recovery?.phase === 'waiting'
+        ? `正在重连 ${recovery.attempt}/2 · 已等待 ${Math.max(0, Math.floor((Date.now() - recovery.since) / 1000))} 秒`
+        : recovery?.phase === 'connected' ? '重新连接成功'
+        : recovery?.phase === 'failed' ? '重连失败' : shown !== undefined
         ? `${exhausted || routedExhausted ? '⚠ ' : riskBlocked ? '⚠ ' : ''}${shown.nickname}${usageLabel}`
         : refreshing
           ? '读取中…'

@@ -648,7 +648,7 @@ export class ZcodePlanClient {
                 ? `上游在 ${Math.round(this.#readTimeoutMs / 1000)}s 内没有返回任何响应（可能已被上游限流 / 不再出流）。`
                 : `上游请求失败：${error instanceof Error ? error.message : String(error)}`,
             ),
-            { code: timedOut ? TIMEOUT_CODE : 'PROVIDER_ERROR' },
+            { code: timedOut ? TIMEOUT_CODE : 'PROVIDER_ERROR', cause: error?.cause },
           )
           if (pinned !== null) throw networkError
           const fails = (accountFailCounts.get(accountId) ?? 0) + 1

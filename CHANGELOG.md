@@ -2,6 +2,12 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.9] — 2027-01-01
+
+- Start Plan 原生适配器：异常断流或短暂网络故障后，等待 3、6 秒最多续接两次。沿用原对话与已输出正文，工具调用延迟至完整流结束后交付。可能额外消耗额度。
+- 模型栏显示同模型重连状态和等待时间，不重启已正常结束的任务。
+- 离线测试 84/84、389/389。
+
 ## [1.6.8] — 2027-01-01
 
 - 移除活动区静态体验套餐预览，过滤已结束的活动、到期领取记录及失效用量。保留有效赠送。

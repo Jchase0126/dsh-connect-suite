@@ -635,6 +635,7 @@ export function makeManageRoutes(deps) {
       totalCount: entries.length,
       /** 请求里带的模型：客户端未带时回落到最近一次实发模型，便于排查。 */
       model: model.length > 0 ? model : routed?.modelId ?? null,
+      reconnect: reconnectStatus(deps.client, model || routed?.modelId),
       fetchedAt: Date.now(),
     })
   }
@@ -1459,3 +1460,4 @@ export function makeManageRoutes(deps) {
     { kind: 'exact', path: `${MANAGE_PREFIX}/distribution-keys`, handler: guard(distKeysHandler) },
   ]
 }
+import { reconnectStatus } from './reconnect.js'

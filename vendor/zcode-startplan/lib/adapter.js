@@ -18,7 +18,7 @@
  * （`lib/local-endpoint.js`）。两条路共用同一套账号池与 captcha 产出器。
  */
 
-import { AnthropicStreamTranslator } from './stream-translator.js'
+import { recoverStream } from './reconnect.js'
 import { ZCODE_FALLBACK_MODELS } from './upstream.js'
 import { parsePinnedModelId } from './pinned-model.js'
 import { scrubFailureChunk } from './fallback.js'
@@ -374,14 +374,13 @@ export class NativeZcodeStartPlanAdapter {
     const adapter = this
     return (async function* () {
       const provider = options.provider ?? adapter.#provider
-      const translator = new AnthropicStreamTranslator()
       let failure
       try {
         /** 钉定 id 解析回基础模型查元数据（plan-client 内部同样会解析）。 */
         const idPin = parsePinnedModelId(options.model)
         const lookupId = idPin === null ? options.model : idPin.baseModelId
         const resolved = findModel(await adapter.#models(), lookupId)
-        const result = await adapter.#client.call({
+        const stream = recoverStream(adapter.#client, {
           options: { ...options, provider },
           /** 账号栏位 → 路由级钉定；@acct: 后缀由 plan-client 自己解析。 */
           pinnedAccountId: NativeZcodeStartPlanAdapter.accountIdFromRoute(adapter.#provider, provider) ?? undefined,
@@ -391,20 +390,11 @@ export class NativeZcodeStartPlanAdapter {
           onRetry: (info) => adapter.#log(`[zcode] 重试（${info.reason}，第 ${info.attempt + 1} 次）：${info.message}`),
         })
 
-        /** ① 先消费判定阶段缓冲的事件（含首个内容帧），② 再接续剩余流。 */
-        for (const event of result.head) {
-          for (const chunk of translator.push(event)) yield chunk
-        }
-        if (result.decoder !== undefined) {
-          for (;;) {
-            const next = await result.decoder.read()
-            if (next.done === true) break
-            for (const chunk of translator.push(next.value)) yield chunk
-          }
-        }
+        for await (const chunk of stream) yield chunk.type === 'finish' ? scrubFailureChunk(chunk) : chunk
+        return
       } catch (error) {
         failure = {
-          code: error?.code ?? 'PROVIDER_ERROR',
+          code: options.signal?.aborted || error?.name === 'AbortError' ? 'ABORTED' : error?.code ?? 'PROVIDER_ERROR',
           message: error instanceof Error ? error.message : String(error),
         }
         adapter.#log(`[zcode] 调用失败（${failure.code}）：${failure.message}`)
@@ -427,11 +417,6 @@ export class NativeZcodeStartPlanAdapter {
         })
         return
       }
-      if (translator.error !== undefined) {
-        for (const chunk of translator.finish()) yield scrubFailureChunk(chunk)
-        return
-      }
-      for (const chunk of translator.finish()) yield scrubFailureChunk(chunk)
     })()
   }
 }
