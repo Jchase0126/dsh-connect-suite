@@ -6,9 +6,14 @@ import { tmpdir } from 'node:os'
 
 import {
   DEFAULT_RUNTIME_SETTINGS,
+  CONTEXT_WINDOW_CHOICES,
   parseAutoCompactThreshold,
+  parseContextWindowChoice,
+  resolveBaseContextWindow,
   resolveEffectiveContextWindow,
   resolveEffectiveMaxTokens,
+  normalizeRuntimeSettings,
+  runtimeSettingsPreview,
   readRuntimeSettings,
   saveRuntimeSettings,
   makeRuntimeSettingsRoutes,
@@ -73,6 +78,55 @@ test('resolveEffectiveContextWindow & resolveEffectiveMaxTokens scale and clamp 
   assert.equal(resolveEffectiveContextWindow(200_000, '500k'), 200_000)
   assert.equal(resolveEffectiveMaxTokens(32_768, 0), 32_768)
   assert.equal(resolveEffectiveMaxTokens(32_768, 65_536), 65_536)
+  assert.equal(resolveEffectiveContextWindow(1_000_000, ''), 1_000_000)
+  assert.equal(resolveEffectiveContextWindow(1_000_000, '', 256_000), 256_000)
+  assert.equal(resolveEffectiveContextWindow(1_000_000, '50%', 256_000), 128_000)
+  assert.equal(resolveEffectiveContextWindow(128_000, '', 1_000_000), 128_000)
+  assert.equal(resolveEffectiveContextWindow(200_000, '80k', 1_000_000), 80_000)
+  assert.equal(resolveEffectiveContextWindow(1_000_000, '1m', 128_000), 128_000)
+})
+
+test('上下文窗口预算仅接受预设且只缩小模型原生上限', () => {
+  assert.deepEqual(CONTEXT_WINDOW_CHOICES, [0, 128_000, 256_000, 512_000, 1_000_000])
+  for (const automatic of [undefined, null, 0, '', 'auto']) assert.equal(parseContextWindowChoice(automatic), 0)
+  assert.equal(parseContextWindowChoice('256000'), 256_000)
+  assert.equal(parseContextWindowChoice(1_000_000), 1_000_000)
+  for (const invalid of [-1, 1, 131_072, 2_000_000, '1m', '128k', 'unlimited', {}, true]) {
+    assert.equal(parseContextWindowChoice(invalid), null, `rejects ${JSON.stringify(invalid)}`)
+  }
+  assert.equal(resolveBaseContextWindow(1_000_000, 0), 1_000_000)
+  assert.equal(resolveBaseContextWindow(1_000_000, 128_000), 128_000)
+  assert.equal(resolveBaseContextWindow(1_000_000, 1_000_000), 1_000_000)
+  assert.equal(resolveBaseContextWindow(256_000, 512_000), 256_000)
+  assert.equal(resolveBaseContextWindow(200_000, 0), 200_000)
+})
+
+test('runtime settings normalization preserves legacy files and previews both channels', () => {
+  const storedWithoutContextWindow = {
+    autoCompactThreshold: '70%',
+    maxOutputTokens: 65_536,
+    autoContinueOnMaxTokens: false,
+    autoReconnectOnDrop: true,
+    autoContinueProgressStop: false,
+  }
+  assert.equal(normalizeRuntimeSettings(storedWithoutContextWindow).contextWindow, 0)
+  assert.equal(normalizeRuntimeSettings({ ...DEFAULT_RUNTIME_SETTINGS, contextWindow: 131_072 }), null)
+  assert.equal(normalizeRuntimeSettings({ ...DEFAULT_RUNTIME_SETTINGS, contextWindow: '512000' }).contextWindow, 512_000)
+  const auto = runtimeSettingsPreview(DEFAULT_RUNTIME_SETTINGS)
+  assert.equal(auto.paidEffectiveWindow, 1_000_000)
+  assert.equal(auto.startPlanEffectiveWindow, 1_000_000)
+  assert.equal(auto.zcodePlan.modelContextWindow, 1_000_000)
+  assert.equal(auto.zcodePlan.effectiveMaxOutputTokens, 128_000)
+  assert.equal(auto.zcodeStartPlan.provider, 'zcode-start-plan')
+  const tuned = runtimeSettingsPreview({ ...DEFAULT_RUNTIME_SETTINGS, contextWindow: 512_000, autoCompactThreshold: '50%', maxOutputTokens: 65_536 })
+  assert.equal(tuned.paidBaseWindow, 512_000)
+  assert.equal(tuned.paidEffectiveWindow, 256_000)
+  assert.equal(tuned.zcodePlan.modelContextWindow, 1_000_000)
+  assert.equal(tuned.zcodePlan.configuredContextWindow, 512_000)
+  assert.equal(tuned.zcodePlan.baseContextWindow, 512_000)
+  assert.equal(tuned.zcodePlan.effectiveContextWindow, 256_000)
+  assert.equal(tuned.zcodePlan.effectiveMaxOutputTokens, 65_536)
+  assert.equal(tuned.zcodeStartPlan.effectiveContextWindow, 256_000)
 })
 
 test('runtime settings persist to disk and HTTP routes validate, save and trigger refresh callback', async () => {
@@ -102,7 +156,7 @@ test('runtime settings persist to disk and HTTP routes validate, save and trigge
     const getBody = JSON.parse(getRes.state.body)
     assert.equal(getBody.ok, true)
     assert.equal(getBody.settings.autoCompactThreshold, '50%')
-    assert.equal(getBody.preview.paidEffectiveWindow, 64_000)
+    assert.equal(getBody.preview.paidEffectiveWindow, 500_000)
     assert.equal(getBody.preview.startPlanEffectiveWindow, 500_000)
 
     const badRes = makeRes()
@@ -115,8 +169,38 @@ test('runtime settings persist to disk and HTTP routes validate, save and trigge
     assert.equal(okRes.state.status, 200)
     const okBody = JSON.parse(okRes.state.body)
     assert.equal(okBody.settings.autoCompactThreshold, '70%')
-    assert.equal(okBody.preview.paidEffectiveWindow, 89_600)
+    assert.equal(okBody.preview.paidEffectiveWindow, 700_000)
+    assert.equal(okBody.preview.zcodePlan.modelContextWindow, 1_000_000)
+    assert.equal(okBody.preview.zcodePlan.effectiveMaxOutputTokens, 32768)
+    // A single-field patch must not reset sibling settings.
+    assert.equal(okBody.settings.contextWindow, 0)
+    assert.equal(okBody.settings.autoContinueOnMaxTokens, false)
+    assert.equal(okBody.settings.autoReconnectOnDrop, true)
     assert.equal(refreshed, 1)
+
+    const capRes = makeRes()
+    await route.handler(makeReq('POST', { contextWindow: 256_000 }), capRes)
+    assert.equal(capRes.state.status, 200)
+    const capBody = JSON.parse(capRes.state.body)
+    assert.equal(capBody.settings.contextWindow, 256_000)
+    assert.equal(capBody.settings.autoCompactThreshold, '70%')
+    assert.equal(capBody.settings.maxOutputTokens, 32768)
+    assert.equal(capBody.settings.autoContinueOnMaxTokens, false)
+    assert.equal(capBody.preview.zcodePlan.effectiveContextWindow, 179_200)
+    assert.equal(capBody.preview.zcodeStartPlan.effectiveContextWindow, 179_200)
+    assert.equal(refreshed, 2)
+
+    const rejectedWindow = makeRes()
+    await route.handler(makeReq('POST', { contextWindow: 131_072 }), rejectedWindow)
+    assert.equal(rejectedWindow.state.status, 400)
+    assert.equal(refreshed, 2)
+    assert.equal((await readRuntimeSettings({ dataDir: dir })).contextWindow, 256_000)
+
+    const cleared = makeRes()
+    await route.handler(makeReq('POST', { contextWindow: 0 }), cleared)
+    assert.equal(cleared.state.status, 200)
+    assert.equal(JSON.parse(cleared.state.body).preview.zcodePlan.effectiveContextWindow, 700_000)
+    assert.equal(refreshed, 3)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -180,7 +264,7 @@ test('ZCode Plan adapter applies effective contextWindow/maxTokens and auto-cont
     })
 
     const models = await adapter.listModels('zcode-plan')
-    assert.equal(models[0].context.contextWindow, 64_000)
+    assert.equal(models[0].context.contextWindow, 500_000)
     assert.equal(models[0].defaultMaxTokens, 65536)
 
     const chunks = []
@@ -216,6 +300,48 @@ test('ZCode Plan adapter applies effective contextWindow/maxTokens and auto-cont
     await dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('ZCode Plan native 1M metadata respects context budget and output cap', async () => {
+  const nativeDir = mkdtempSync(join(tmpdir(), 'dcs-plan-window-'))
+  const base = createZcodePlanProvider({
+    dataDir: nativeDir,
+    readSelection: async () => ['GLM-5.4', 'GLM-5.3', 'GLM-5.3-Flash'],
+  })
+  try {
+    const ids = ['GLM-5.4', 'GLM-5.3', 'GLM-5.3-Flash']
+    for (const id of ids) {
+      const model = await base.adapter.resolveModel('zcode-plan', id)
+      assert.equal(model.context.contextWindow, 1_000_000, id)
+      assert.equal(model.defaultMaxTokens, 128_000, id)
+    }
+  } finally {
+    await base.dispose()
+    rmSync(nativeDir, { recursive: true, force: true })
+  }
+
+  let runtime = { ...DEFAULT_RUNTIME_SETTINGS }
+  const budgetDir = mkdtempSync(join(tmpdir(), 'dcs-plan-budget-'))
+  const service = createZcodePlanProvider({
+    dataDir: budgetDir,
+    readSelection: async () => ['GLM-5.4', 'GLM-5.3', 'GLM-5.3-Flash'],
+    readRuntimeSettings: async () => runtime,
+  })
+  try {
+    let models = await service.adapter.listModels('zcode-plan')
+    assert.deepEqual(models.map(model => model.context.contextWindow), [1_000_000, 1_000_000, 1_000_000])
+    assert.deepEqual(models.map(model => model.defaultMaxTokens), [128_000, 128_000, 128_000])
+    runtime = { ...runtime, contextWindow: 512_000 }
+    models = await service.adapter.listModels('zcode-plan')
+    assert.deepEqual(models.map(model => model.context.contextWindow), [512_000, 512_000, 512_000])
+    runtime = { ...runtime, autoCompactThreshold: '50%', maxOutputTokens: 65_536 }
+    models = await service.adapter.listModels('zcode-plan')
+    assert.deepEqual(models.map(model => model.context.contextWindow), [256_000, 256_000, 256_000])
+    assert.deepEqual(models.map(model => model.defaultMaxTokens), [65_536, 65_536, 65_536])
+  } finally {
+    await service.dispose()
+    rmSync(budgetDir, { recursive: true, force: true })
   }
 })
 

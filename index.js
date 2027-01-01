@@ -149,7 +149,7 @@ export function apply(ctx, config) {
           : 32_768
         return {
           ...model,
-          contextWindow: resolveEffectiveContextWindow(baseWindow, settings.autoCompactThreshold),
+          contextWindow: resolveEffectiveContextWindow(baseWindow, settings.autoCompactThreshold, settings.contextWindow),
           maxTokens: resolveEffectiveMaxTokens(baseMax, settings.maxOutputTokens, 128_000),
         }
       },

@@ -47,7 +47,7 @@ function applyRuntimeBudget(model, runtimeSettings) {
   const baseMax = Number.isSafeInteger(model.maxTokens) && model.maxTokens > 0 ? model.maxTokens : 32_768
   return {
     ...model,
-    contextWindow: resolveEffectiveContextWindow(baseWindow, runtimeSettings?.autoCompactThreshold),
+    contextWindow: resolveEffectiveContextWindow(baseWindow, runtimeSettings?.autoCompactThreshold, runtimeSettings?.contextWindow),
     maxTokens: resolveEffectiveMaxTokens(baseMax, runtimeSettings?.maxOutputTokens, 128_000),
   }
 }
@@ -187,8 +187,9 @@ export async function getCodingPlanAccessToken({ account, fetchImpl = globalThis
   }
 }
 
-// Start Plan 的窗口实测值不适用于 Coding Plan。使用本地保守预算，交由宿主管理历史。
-const paidBudget = { contextWindow: 128_000, maxTokens: 32_768 }
+// Unknown/removed paid models keep a conservative local fallback. Known official
+// models retain their native 1M window and 128K output budget below.
+const UNKNOWN_PAID_BUDGET = { contextWindow: 200_000, maxTokens: 32_768 }
 
 function metadataFor(id) {
   const known = ZCODE_FALLBACK_MODELS.find(model => model.id === id)
@@ -196,13 +197,14 @@ function metadataFor(id) {
     return {
       id,
       name: known.name,
-      ...paidBudget,
+      contextWindow: known.contextWindow ?? 1_000_000,
+      maxTokens: known.maxTokens ?? 128_000,
       supportsImage: known.supportsImage !== false,
       reasoningLevels: known.reasoningLevels,
       defaultReasoningLevel: known.defaultReasoningLevel,
     }
   }
-  return { id, name: id, ...paidBudget, supportsImage: false, reasoningLevels: [], defaultReasoningLevel: undefined }
+  return { id, name: id, ...UNKNOWN_PAID_BUDGET, supportsImage: false, reasoningLevels: [], defaultReasoningLevel: undefined }
 }
 
 function toModelInfo(provider, model) {

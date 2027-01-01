@@ -133,6 +133,8 @@ export function buildClient() {
   parts.push('          console.error(\'[dsh-connect-suite] unified settings failed to register:\', error)')
   parts.push('        }')
   parts.push('      }')
+  parts.push('      // Native model menu controls are separate from settings; register even without the unified page.')
+  parts.push('      try { __suite.registerModelMenu(ctx) } catch (error) { console.error("[dsh-connect-suite] model menu registration failed:", error) }')
   parts.push('      let cleaned = false')
   parts.push('      return () => {')
   parts.push('        if (cleaned) return')

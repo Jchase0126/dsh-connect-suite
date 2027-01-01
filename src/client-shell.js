@@ -116,6 +116,35 @@ const __suite = (() => {
     .dcs-runtime-stat { display: grid; gap: 2px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
     .dcs-runtime-stat-title { color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; }
     .dcs-runtime-stat-value { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }
+    /* Zcodivity controls appended to DSH's native model menu. */
+    .dcs-model-context-row { appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; height: 34px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-md, 8px); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; text-align: start; cursor: pointer; }
+    .dcs-model-context-row:hover:not(:disabled), .dcs-model-context-row:focus-visible { background: var(--dsw-alias-interactive-bg-hover); outline: none; }
+    .dcs-model-context-row:disabled { opacity: 0.5; cursor: default; }
+    .dcs-model-context-label { flex: 1 1 auto; min-width: 0; }
+    .dcs-model-context-hint { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
+    .dcs-model-context-chevron { color: var(--dsw-alias-label-secondary); font-size: 16px; line-height: 1; }
+    .dcs-menu-pane { display: flex; flex-direction: column; gap: 10px; min-width: 220px; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 1.55; }
+    .dcs-menu-pane-title { margin: 0; font-size: 13px; line-height: 20px; font-weight: 600; }
+    .dcs-menu-pane-summary { display: grid; gap: 2px; padding: 10px 11px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
+    .dcs-menu-pane-summary-label { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+    .dcs-menu-pane-summary-value { font-size: 13px; font-weight: 600; }
+    .dcs-menu-pane-summary-meta { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.5; }
+    .dcs-menu-pane-section { display: grid; gap: 3px; }
+    .dcs-menu-pane-heading { margin: 0; padding: 0 2px; color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 500; }
+    .dcs-menu-pane-options { display: grid; gap: 1px; }
+    .dcs-menu-choice { appearance: none; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; min-height: 32px; margin: 0; padding: 6px 8px; border: 0; border-radius: var(--dsw-radius-md, 8px); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; text-align: start; cursor: pointer; }
+    .dcs-menu-choice:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+    .dcs-menu-choice[aria-checked='true'] { background: var(--dsw-alias-bg-layer-2); font-weight: 600; box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary); }
+    .dcs-menu-choice:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+    .dcs-menu-choice:disabled { opacity: 0.5; cursor: default; }
+    .dcs-menu-choice-label { flex: none; white-space: nowrap; }
+    .dcs-menu-choice-desc { color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 400; text-align: end; }
+    .dcs-menu-pane-note { margin: 0; padding: 0 2px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.6; }
+    .dcs-menu-pane-error { margin: 0; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-error-primary, #e5484d); background: var(--dsw-alias-bg-layer-2); }
+    .dcs-menu-pane-status { margin: 0; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+    .dcs-menu-pane-retry { appearance: none; align-self: flex-start; min-height: 28px; margin: 0; padding: 3px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }
+    .dcs-menu-pane-retry:hover { border-color: var(--dsw-alias-brand-primary); }
+    .dcs-menu-pane-retry:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
     /* AutoClaw owns its inner page's spacing; the shell owns the outer gutter. */
     .dcs-view > .ac-page { width: 100%; max-width: none; margin: 0; padding: 0; }
     @media (max-width: 760px) {
@@ -697,8 +726,21 @@ const __suite = (() => {
     { value: '85%', label: '85%' },
     { value: '', label: '默认' },
   ]
+  const CONTEXT_WINDOW_OPTIONS = [
+    { value: 0, label: '跟随模型', description: '使用模型原生上限（GLM 最高 1M）' },
+    { value: 128000, label: '128K', description: '较小预算，给历史留出余量' },
+    { value: 256000, label: '256K', description: '适合日常长对话' },
+    { value: 512000, label: '512K', description: '适合长文档与密集工具调用' },
+    { value: 1000000, label: '1M', description: 'GLM-5.4 / 5.3 系列全量窗口' },
+  ]
+  const CONTEXT_COMPACT_OPTIONS = [
+    { value: '', label: '默认', description: '不额外提前，交给 DSH 默认阈值' },
+    { value: '85%', label: '85%', description: '较晚压缩，尽量保留原文' },
+    { value: '70%', label: '70%', description: '均衡，提前整理历史' },
+    { value: '50%', label: '50%', description: '更早压缩，适合重工具长任务' },
+  ]
   const MAX_OUTPUT_OPTIONS = [
-    { value: null, label: '默认' },
+    { value: 0, label: '默认' },
     { value: 16384, label: '16K' },
     { value: 32768, label: '32K' },
     { value: 65536, label: '64K' },
@@ -712,6 +754,7 @@ const __suite = (() => {
       return `${Number.isInteger(m) ? m : m.toFixed(1)}M`
     }
     if (value >= 1000) {
+      if (value < 1_000_000 && (value & (value - 1)) === 0) return `${value / 1024}K`
       const k = value / 1000
       return `${Number.isInteger(k) ? k : Math.round(k)}K`
     }
@@ -789,8 +832,9 @@ const __suite = (() => {
       onRefresh,
     } = props || {}
     const current = settings && typeof settings === 'object' ? settings : {
+      contextWindow: 0,
       autoCompactThreshold: '',
-      maxOutputTokens: null,
+      maxOutputTokens: 0,
       autoContinueOnMaxTokens: true,
       autoReconnectOnDrop: true,
       autoContinueProgressStop: true,
@@ -805,7 +849,7 @@ const __suite = (() => {
         h('div', { className: 'dcs-plan-head' },
           h('div', { className: 'dcs-plan-copy' },
             h('h3', { className: 'dcs-plan-title' }, '运行与生态'),
-            h('p', { className: 'dcs-plan-note' }, '控制 ZCode Plan 与 ZCode Start Plan 的上下文自动压缩阈值、输出上限与断流恢复策略；保存后立即刷新模型元数据，无需重启 DSH。')
+            h('p', { className: 'dcs-plan-note' }, '控制 ZCode Plan 与 ZCode Start Plan 的上下文窗口预算、自动压缩阈值、输出上限与断流恢复策略；保存后立即刷新模型元数据，无需重启 DSH。')
           ),
           h('div', { className: 'dcs-plan-actions' },
             h('button', {
@@ -821,8 +865,30 @@ const __suite = (() => {
         h('div', { className: 'dcs-pref-list' },
           h('div', { className: 'dcs-pref-row' },
             h('div', { className: 'dcs-pref-info' },
+              h('span', { className: 'dcs-pref-label' }, '最大上下文窗口'),
+              h('span', { className: 'dcs-pref-help' }, '选择向 DSH 声明的上下文预算。GLM-5.4、GLM-5.3、GLM-5.3-Flash 原生支持 1M；这里只缩小窗口，不会超过模型原生上限。实际触发压缩的窗口还会按下方阈值提前折算。')
+            ),
+            h('div', { className: 'dcs-pref-options', role: 'radiogroup', 'aria-label': '最大上下文窗口' },
+              CONTEXT_WINDOW_OPTIONS.map(option => h('button', {
+                key: option.label,
+                type: 'button',
+                role: 'radio',
+                className: 'dcs-pref-choice',
+                'data-context-window': String(option.value),
+                'aria-checked': (Number.isFinite(current.contextWindow) ? current.contextWindow : 0) === option.value,
+                disabled: busy,
+                onClick: () => {
+                  if ((Number.isFinite(current.contextWindow) ? current.contextWindow : 0) !== option.value && onUpdateField) {
+                    onUpdateField('contextWindow', option.value)
+                  }
+                },
+              }, option.label))
+            )
+          ),
+          h('div', { className: 'dcs-pref-row' },
+            h('div', { className: 'dcs-pref-info' },
               h('span', { className: 'dcs-pref-label' }, '上下文自动压缩阈值'),
-              h('span', { className: 'dcs-pref-help' }, '提前触发 DSH 自动压缩上下文的阈值，支持百分比（如 50%、70%）或 token 数（如 80k、120000）；留空使用模型默认上限。'),
+              h('span', { className: 'dcs-pref-help' }, '在所选上下文窗口基础上提前触发 DSH 自动压缩，为历史压缩和后续推理预留空间。支持百分比（如 50%、70%）或 token 数（如 80k、120000）；留空不额外提前。'),
               h('div', { className: 'dcs-runtime-presets' },
                 COMPACT_PRESETS.map(preset => h('button', {
                   key: preset.label,
@@ -875,7 +941,7 @@ const __suite = (() => {
                 type: 'button',
                 role: 'radio',
                 className: 'dcs-pref-choice',
-                'aria-checked': (current.maxOutputTokens ?? null) === option.value,
+                'aria-checked': (Number.isFinite(current.maxOutputTokens) ? current.maxOutputTokens : 0) === option.value,
                 disabled: busy,
                 onClick: () => onUpdateField && onUpdateField('maxOutputTokens', option.value),
               }, option.label))
@@ -909,14 +975,14 @@ const __suite = (() => {
                 ? h('div', { className: 'dcs-runtime-stat' },
                     h('span', { className: 'dcs-runtime-stat-title' }, 'ZCode Plan（付费）当前生效预算'),
                     h('span', { className: 'dcs-runtime-stat-value' },
-                      `上下文 ${formatCompactWindow(planPreview.effectiveContextWindow)} / ${formatCompactWindow(planPreview.baseContextWindow)} · 最大输出 ${formatCompactWindow(planPreview.effectiveMaxOutputTokens)}`)
+                      `自动压缩窗口约 ${formatCompactWindow(planPreview.effectiveContextWindow)} · 选定预算 ${formatCompactWindow(planPreview.baseContextWindow)} / 模型上限 ${formatCompactWindow(planPreview.modelContextWindow || planPreview.baseContextWindow)} · 最大输出 ${formatCompactWindow(planPreview.effectiveMaxOutputTokens)}`)
                   )
                 : null,
               startPreview
                 ? h('div', { className: 'dcs-runtime-stat' },
                     h('span', { className: 'dcs-runtime-stat-title' }, 'ZCode Start Plan（赠送）当前生效预算'),
                     h('span', { className: 'dcs-runtime-stat-value' },
-                      `上下文 ${formatCompactWindow(startPreview.effectiveContextWindow)} / ${formatCompactWindow(startPreview.baseContextWindow)} · 最大输出 ${formatCompactWindow(startPreview.effectiveMaxOutputTokens)}`)
+                      `自动压缩窗口约 ${formatCompactWindow(startPreview.effectiveContextWindow)} · 选定预算 ${formatCompactWindow(startPreview.baseContextWindow)} / 模型上限 ${formatCompactWindow(startPreview.modelContextWindow || startPreview.baseContextWindow)} · 最大输出 ${formatCompactWindow(startPreview.effectiveMaxOutputTokens)}`)
                   )
                 : null
             )
@@ -1004,7 +1070,15 @@ const __suite = (() => {
         setDraftThreshold('')
         applyPatch({ autoCompactThreshold: '' }, '已清除自定义压缩阈值，恢复模型默认上下文上限。')
       },
-      onUpdateField: (field, value) => applyPatch({ [field]: value }, '已保存运行与生态配置，模型元数据已立即刷新。'),
+      onUpdateField: (field, value) => {
+        const selectedWindow = CONTEXT_WINDOW_OPTIONS.find(option => option.value === value)
+        applyPatch(
+          { [field]: value },
+          field === 'contextWindow' && selectedWindow
+            ? `已应用上下文窗口预算：${selectedWindow.label}，模型元数据已立即刷新。`
+            : '已保存运行与生态配置，模型元数据已立即刷新。'
+        )
+      },
       onRefresh: () => setRevision(value => value + 1),
     })
   }
@@ -1150,16 +1224,266 @@ const __suite = (() => {
     }
   }
 
+  const ZCODE_MENU_PANE_KEY = 'zcodivity-context'
+
+  function isZcodeMenuProvider(provider) {
+    return provider === 'zcode-plan' || provider === 'zcode-start-plan' ||
+      (typeof provider === 'string' && provider.startsWith('zcode-start-plan-'))
+  }
+
+  function isZcodeStartPlanProvider(provider) {
+    return provider === 'zcode-start-plan' ||
+      (typeof provider === 'string' && provider.startsWith('zcode-start-plan-'))
+  }
+
+  function selectedMenuProvider(controls) {
+    if (!controls || typeof controls.useProjection !== 'function') return undefined
+    const selection = controls.useProjection('modelSelection')
+    if (!selection || typeof selection !== 'object') return undefined
+    return (selection.next && selection.next.provider) || (selection.lastUsed && selection.lastUsed.provider)
+  }
+
+  /**
+   * Extra root row in DSH's native model menu. Keyboard navigation, focus
+   * trapping and the detail pane itself stay owned by DSH; this contribution
+   * only opens a keyed pane when the current model is served by Zcodivity.
+   */
+  function ZcodeContextOption(props) {
+    const controls = props || {}
+    const provider = selectedMenuProvider(controls)
+    if (!isZcodeMenuProvider(provider)) return null
+    const locked = controls.locked === true
+    return h('button', {
+      type: 'button',
+      role: 'menuitem',
+      className: 'dcs-model-context-row',
+      'data-model-menu-pane': ZCODE_MENU_PANE_KEY,
+      'aria-label': '上下文与压缩（Zcodivity）',
+      disabled: locked,
+      onClick: () => {
+        if (!locked && typeof controls.openPane === 'function') {
+          controls.openPane({ key: ZCODE_MENU_PANE_KEY, title: '上下文与压缩' })
+        }
+      },
+    },
+      h('span', { className: 'dcs-model-context-label' }, '上下文与压缩'),
+      h('span', { className: 'dcs-model-context-hint' }, '窗口 · 压缩'),
+      h('span', { className: 'dcs-model-context-chevron', 'aria-hidden': true }, '›')
+    )
+  }
+
+  /**
+   * Pure content for offline rendering/tests. The stateful pane below is the
+   * thin fetch/save adapter over the same runtime-settings endpoint.
+   */
+  function ZcodeContextPaneContent(props) {
+    const {
+      settings,
+      preview,
+      provider,
+      locked,
+      loading,
+      saving,
+      error,
+      notice,
+      onSelectContext,
+      onSelectThreshold,
+      onRetry,
+    } = props || {}
+    const current = settings && typeof settings === 'object' ? settings : {}
+    const selectedContext = Number.isFinite(current.contextWindow) ? current.contextWindow : 0
+    const selectedThreshold = typeof current.autoCompactThreshold === 'string' ? current.autoCompactThreshold : ''
+    const startPlan = isZcodeStartPlanProvider(provider)
+    const channelPreview = preview && typeof preview === 'object'
+      ? (startPlan ? preview.zcodeStartPlan : preview.zcodePlan)
+      : null
+    const busy = loading === true || saving === true || locked === true
+    return h('div', { className: 'dcs-menu-pane', 'data-zcodivity-context-pane': 'panel' },
+      h('h3', { className: 'dcs-menu-pane-title' }, '上下文与压缩'),
+      error
+        ? h('div', { className: 'dcs-menu-pane-error', role: 'alert' }, String(error))
+        : null,
+      notice
+        ? h('div', { className: 'dcs-menu-pane-status', role: 'status' }, String(notice))
+        : null,
+      loading === true && !channelPreview
+        ? h('div', { className: 'dcs-menu-pane-status', role: 'status' }, '正在读取当前预算…')
+        : null,
+      error && typeof onRetry === 'function'
+        ? h('button', { type: 'button', className: 'dcs-menu-pane-retry', disabled: saving === true, onClick: onRetry }, '重新读取')
+        : null,
+      channelPreview && typeof channelPreview === 'object'
+        ? h('div', { className: 'dcs-menu-pane-summary', role: 'status' },
+            h('span', { className: 'dcs-menu-pane-summary-label' }, startPlan ? 'ZCode Start Plan · 当前生效' : 'ZCode Plan · 当前生效'),
+            h('span', { className: 'dcs-menu-pane-summary-value' }, `自动压缩窗口约 ${formatCompactWindow(channelPreview.effectiveContextWindow)}`),
+            h('span', { className: 'dcs-menu-pane-summary-meta' },
+              `选定预算 ${selectedContext === 0 ? '跟随模型' : formatCompactWindow(channelPreview.baseContextWindow)} · 模型上限 ${formatCompactWindow(channelPreview.modelContextWindow)} · 最大输出 ${formatCompactWindow(channelPreview.effectiveMaxOutputTokens)}`)
+          )
+        : null,
+      h('div', { className: 'dcs-menu-pane-section' },
+        h('span', { className: 'dcs-menu-pane-heading', id: 'dcs-context-window-heading' }, '上下文窗口'),
+        h('div', { className: 'dcs-menu-pane-options', role: 'radiogroup', 'aria-labelledby': 'dcs-context-window-heading' },
+          CONTEXT_WINDOW_OPTIONS.map(option => h('button', {
+            key: option.label,
+            type: 'button',
+            role: 'radio',
+            className: 'dcs-menu-choice',
+            'aria-checked': selectedContext === option.value,
+            'data-context-window': String(option.value),
+            disabled: busy,
+            autoFocus: selectedContext === option.value && !busy,
+            onClick: () => {
+              if (!busy && selectedContext !== option.value && typeof onSelectContext === 'function') {
+                onSelectContext(option.value)
+              }
+            },
+          },
+            h('span', { className: 'dcs-menu-choice-label' }, option.label),
+            h('span', { className: 'dcs-menu-choice-desc' }, option.description)
+          ))
+        )
+      ),
+      h('div', { className: 'dcs-menu-pane-section' },
+        h('span', { className: 'dcs-menu-pane-heading', id: 'dcs-compact-threshold-heading' }, '上下文自动压缩'),
+        h('div', { className: 'dcs-menu-pane-options', role: 'radiogroup', 'aria-labelledby': 'dcs-compact-threshold-heading' },
+          CONTEXT_COMPACT_OPTIONS.map(option => h('button', {
+            key: option.label,
+            type: 'button',
+            role: 'radio',
+            className: 'dcs-menu-choice',
+            'aria-checked': selectedThreshold === option.value,
+            'data-compact-threshold': option.value || 'default',
+            disabled: busy,
+            onClick: () => {
+              if (!busy && selectedThreshold !== option.value && typeof onSelectThreshold === 'function') {
+                onSelectThreshold(option.value)
+              }
+            },
+          },
+            h('span', { className: 'dcs-menu-choice-label' }, option.label),
+            h('span', { className: 'dcs-menu-choice-desc' }, option.description)
+          ))
+        )
+      ),
+      h('p', { className: 'dcs-menu-pane-note' },
+        '只影响 ZCode Plan 与 ZCode Start Plan。窗口只缩小、不会超过模型原生上限；压缩阈值以选定预算为基数，提前触发 DSH 自动压缩。设置全局保存，下一次请求起生效。'),
+      h('p', { className: 'dcs-menu-pane-note' },
+        '思考强度由 DSH 原生选项管理，可返回上一层选择。')
+    )
+  }
+
+  function ZcodeContextPane(props) {
+    const controls = props || {}
+    const provider = selectedMenuProvider(controls)
+    const [data, setData] = React.useState(null)
+    const [loading, setLoading] = React.useState(true)
+    const [saving, setSaving] = React.useState(false)
+    const [error, setError] = React.useState(null)
+    const [notice, setNotice] = React.useState(null)
+    const [revision, setRevision] = React.useState(0)
+
+    React.useEffect(() => {
+      let active = true
+      const controller = typeof AbortController === 'function' ? new AbortController() : null
+      setLoading(true)
+      setError(null)
+      fetchRuntimeSettings(controller ? controller.signal : undefined)
+        .then(result => {
+          if (!active) return
+          setData(result)
+          setLoading(false)
+        })
+        .catch(err => {
+          if (!active || (err && err.name === 'AbortError')) return
+          setError(err instanceof Error ? err.message : String(err))
+          setLoading(false)
+        })
+      return () => {
+        active = false
+        if (controller) controller.abort()
+      }
+    }, [revision])
+
+    const persist = (patch, message) => {
+      setSaving(true)
+      setError(null)
+      setNotice(null)
+      saveRuntimeSettingsRequest(patch)
+        .then(result => {
+          setData(result)
+          setNotice(message)
+          setSaving(false)
+        })
+        .catch(err => {
+          const messageText = err instanceof Error ? err.message : String(err)
+          setError(messageText)
+          setSaving(false)
+          if (typeof controls.reportFailure === 'function') {
+            try { controls.reportFailure(`保存上下文设置失败：${messageText}`) } catch {}
+          }
+        })
+    }
+
+    return h(ZcodeContextPaneContent, {
+      settings: data && data.settings,
+      preview: data && data.preview,
+      provider,
+      locked: controls.locked === true,
+      loading,
+      saving,
+      error,
+      notice,
+      onSelectContext: value => {
+        const option = CONTEXT_WINDOW_OPTIONS.find(item => item.value === value)
+        persist({ contextWindow: value }, `已应用上下文窗口预算：${option ? option.label : formatCompactWindow(value)}，下一次请求起生效。`)
+      },
+      onSelectThreshold: value => {
+        const option = CONTEXT_COMPACT_OPTIONS.find(item => item.value === value)
+        persist({ autoCompactThreshold: value }, `已应用自动压缩策略：${option ? option.label : value}，下一次请求起生效。`)
+      },
+      onRetry: () => setRevision(value => value + 1),
+    })
+  }
+
+  function registerModelMenu(ctx) {
+    if (!ctx || !ctx.slots || typeof ctx.slots.inject !== 'function' || typeof ctx.slots.register !== 'function') return
+    const contributions = [
+      {
+        slot: 'conversation.input.model.options',
+        registration: { name: 'conversation.input.model.options', id: 'zcodivity-context' },
+        component: ZcodeContextOption,
+      },
+      {
+        slot: 'conversation.input.model.pane',
+        registration: { name: 'conversation.input.model.pane', key: ZCODE_MENU_PANE_KEY },
+        component: ZcodeContextPane,
+      },
+    ]
+    for (const contribution of contributions) {
+      try {
+        ctx.slots.inject(contribution.slot, () => ctx.slots.register(contribution.registration, contribution.component))
+      } catch (error) {
+        console.error(`[dsh-connect-suite] model menu ${contribution.slot} failed to register (other features still work):`, error)
+      }
+    }
+  }
+
   return {
     SETTINGS_NS,
     COPY,
     CSS,
+    CONTEXT_WINDOW_OPTIONS,
+    CONTEXT_COMPACT_OPTIONS,
     ZcodePlanContent,
     ZcodePlanPreferencesSection,
     ZcodePlanPanel,
     RuntimeEcosystemContent,
     RuntimeEcosystemPanel,
+    ZcodeContextOption,
+    ZcodeContextPaneContent,
+    ZcodeContextPane,
     SettingsShell,
     registerSettings,
+    registerModelMenu,
   }
 })()

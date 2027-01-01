@@ -772,3 +772,226 @@ test('ZCode Plan 默认模型面板仅对已保存模型提供操作，显示真
   modelButtons(other)[0].props.onClick()
   assert.deepEqual(selected, ['GLM-5.3-Flash', 'GLM-5.4'])
 })
+
+test('ZCode 模型菜单入口仅在付费或赠送通道显示，并可打开上下文面板', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  const { ZcodeContextOption, ZcodeContextPane } = mod.settings
+  assert.equal(ZcodeContextOption({}), null)
+  assert.equal(ZcodeContextOption({ useProjection: key => { assert.equal(key, 'modelSelection'); return { next: { provider: 'deepseek' } } }, openPane() {} }), null)
+  let opened
+  const props = {
+    useProjection: () => ({ next: null, lastUsed: { provider: 'zcode-plan' } }),
+    openPane: pane => { opened = pane },
+  }
+  const row = ZcodeContextOption(props)
+  assert.equal(row.type, 'button')
+  assert.equal(row.props.role, 'menuitem')
+  assert.equal(row.props['data-model-menu-pane'], 'zcodivity-context')
+  assert.equal(row.children.map(child => typeof child === 'string' ? child : child.children.join('')).join(' '), '上下文与压缩 窗口 · 压缩 ›')
+  row.props.onClick()
+  assert.equal(opened.key, 'zcodivity-context')
+  assert.equal(opened.title, '上下文与压缩')
+  for (const provider of ['zcode-start-plan', 'zcode-start-plan-acct-123']) {
+    assert.ok(ZcodeContextOption({ useProjection: () => ({ next: { provider } }), openPane() {} }))
+  }
+  let lockedOpened = false
+  const locked = ZcodeContextOption({ ...props, locked: true, openPane() { lockedOpened = true } })
+  assert.equal(locked.props.disabled, true)
+  locked.props.onClick()
+  assert.equal(lockedOpened, false)
+  assert.equal(ZcodeContextPane, mod.settings.ZcodeContextPane)
+})
+
+test('模型菜单 slot 注册相互隔离，卸载时一并移除', () => {
+  const { make, errors } = loadBundle()
+  const mod = make()
+  const fake = createClientContext()
+  mod.settings.registerModelMenu(fake.ctx)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(fake.state.errors, [])
+  const options = fake.state.slots.get('conversation.input.model.options')
+  const panes = fake.state.slots.get('conversation.input.model.pane')
+  assert.equal(options.length, 1)
+  assert.equal(options[0].options.id, 'zcodivity-context')
+  assert.equal(options[0].component, mod.settings.ZcodeContextOption)
+  assert.equal(panes.length, 1)
+  assert.equal(panes[0].options.key, 'zcodivity-context')
+  assert.equal(panes[0].component, mod.settings.ZcodeContextPane)
+  fake.dispose()
+  assert.equal((fake.state.slots.get('conversation.input.model.options') ?? []).length, 0)
+  assert.equal((fake.state.slots.get('conversation.input.model.pane') ?? []).length, 0)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(fake.state.errors, [])
+})
+
+test('上下文与压缩菜单提供窗口和阈值选择、真实预览、错误重试与忙碌保护', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  const flatten = tree => {
+    const out = []
+    const visit = node => {
+      if (Array.isArray(node)) { node.forEach(visit); return }
+      if (typeof node === 'string') { out.push(node); return }
+      if (node === null || node === undefined || typeof node !== 'object') return
+      out.push(node)
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(tree)
+    return out
+  }
+  const textOf = nodes => nodes.filter(node => typeof node === 'string').join('')
+  const preview = {
+    zcodePlan: {
+      modelContextWindow: 1_000_000,
+      baseContextWindow: 1_000_000,
+      effectiveContextWindow: 1_000_000,
+      effectiveMaxOutputTokens: 128_000,
+    },
+    zcodeStartPlan: {
+      modelContextWindow: 1_000_000,
+      baseContextWindow: 1_000_000,
+      effectiveContextWindow: 500_000,
+      effectiveMaxOutputTokens: 65_536,
+    },
+  }
+  const settings = { contextWindow: 0, autoCompactThreshold: '', maxOutputTokens: 0 }
+  const calls = { context: [], threshold: [], retry: 0 }
+  const render = overrides => flatten(mod.settings.ZcodeContextPaneContent({
+    settings,
+    preview,
+    provider: 'zcode-plan',
+    locked: false,
+    loading: false,
+    saving: false,
+    error: null,
+    notice: null,
+    onSelectContext: value => calls.context.push(value),
+    onSelectThreshold: value => calls.threshold.push(value),
+    onRetry: () => { calls.retry += 1 },
+    ...overrides,
+  }))
+  const nodes = render({})
+  const text = textOf(nodes)
+  assert.match(text, /ZCode Plan · 当前生效自动压缩窗口约 1M选定预算 跟随模型 · 模型上限 1M · 最大输出 128K/)
+  assert.match(text, /只影响 ZCode Plan 与 ZCode Start Plan/)
+  assert.match(text, /思考强度由 DSH 原生选项管理/)
+  const ctxButtons = list => list.filter(node => node.props && Object.hasOwn(node.props, 'data-context-window'))
+  const thresholdButtons = list => list.filter(node => node.props && Object.hasOwn(node.props, 'data-compact-threshold'))
+  assert.deepEqual(ctxButtons(nodes).map(node => node.props['data-context-window']), ['0', '128000', '256000', '512000', '1000000'])
+  assert.deepEqual(ctxButtons(nodes).map(node => node.props['aria-checked']), [true, false, false, false, false])
+  assert.deepEqual(thresholdButtons(nodes).map(node => node.props['data-compact-threshold']), ['default', '85%', '70%', '50%'])
+  assert.deepEqual(thresholdButtons(nodes).map(node => node.props['aria-checked']), [true, false, false, false])
+  assert.equal(ctxButtons(nodes)[0].props.autoFocus, true)
+  assert.equal(thresholdButtons(nodes)[0].props.autoFocus, undefined)
+  ctxButtons(nodes)[2].props.onClick()
+  thresholdButtons(nodes)[2].props.onClick()
+  ctxButtons(nodes)[0].props.onClick()
+  thresholdButtons(nodes)[0].props.onClick()
+  assert.deepEqual(calls.context, [256_000])
+  assert.deepEqual(calls.threshold, ['70%'])
+
+  const tuned = render({
+    settings: { contextWindow: 512_000, autoCompactThreshold: '70%', maxOutputTokens: 65_536 },
+    preview: {
+      ...preview,
+      zcodePlan: { modelContextWindow: 1_000_000, baseContextWindow: 512_000, effectiveContextWindow: 358_400, effectiveMaxOutputTokens: 65_536 },
+    },
+    provider: 'zcode-start-plan',
+    notice: '已应用，下一次请求生效。',
+  })
+  assert.match(textOf(tuned), /已应用，下一次请求生效。/)
+  const startText = textOf(tuned)
+  assert.match(startText, /ZCode Start Plan · 当前生效自动压缩窗口约 500K/)
+  const tunedPlan = render({
+    settings: { contextWindow: 512_000, autoCompactThreshold: '70%', maxOutputTokens: 65_536 },
+    preview: {
+      ...preview,
+      zcodePlan: { modelContextWindow: 1_000_000, baseContextWindow: 512_000, effectiveContextWindow: 358_400, effectiveMaxOutputTokens: 65_536 },
+    },
+  })
+  assert.match(textOf(tunedPlan), /自动压缩窗口约 358K选定预算 512K · 模型上限 1M · 最大输出 64K/)
+  assert.equal(ctxButtons(tunedPlan).find(node => node.props['data-context-window'] === '512000').props['aria-checked'], true)
+  assert.equal(ctxButtons(tunedPlan).find(node => node.props['data-context-window'] === '512000').props.autoFocus, true)
+  assert.equal(thresholdButtons(tunedPlan).find(node => node.props['data-compact-threshold'] === '70%').props['aria-checked'], true)
+
+  const loading = render({ settings: null, preview: null, loading: true })
+  assert.match(textOf(loading), /正在读取当前预算…/)
+  assert.equal([...ctxButtons(loading), ...thresholdButtons(loading)].every(node => node.props.disabled === true), true)
+  const saving = render({ saving: true })
+  assert.equal([...ctxButtons(saving), ...thresholdButtons(saving)].every(node => node.props.disabled === true), true)
+  const locked = render({ locked: true })
+  assert.equal([...ctxButtons(locked), ...thresholdButtons(locked)].every(node => node.props.disabled === true), true)
+  ctxButtons(locked)[1].props.onClick()
+  thresholdButtons(locked)[1].props.onClick()
+  assert.deepEqual(calls.context, [256_000])
+  assert.deepEqual(calls.threshold, ['70%'])
+  const failed = render({ error: '读取失败：HTTP 500' })
+  const alert = failed.find(node => node.props && node.props.role === 'alert')
+  assert.equal(alert.children.join(''), '读取失败：HTTP 500')
+  const retry = failed.find(node => node.type === 'button' && node.children.includes('重新读取'))
+  retry.props.onClick()
+  assert.equal(calls.retry, 1)
+})
+
+test('运行与生态页显示新预算预览并可切换上下文窗口', () => {
+  const { make } = loadBundle()
+  const mod = make()
+  const flatten = tree => {
+    const out = []
+    const visit = node => {
+      if (Array.isArray(node)) { node.forEach(visit); return }
+      if (typeof node === 'string') { out.push(node); return }
+      if (node === null || node === undefined || typeof node !== 'object') return
+      out.push(node)
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(tree)
+    return out
+  }
+  const textOf = nodes => nodes.filter(node => typeof node === 'string').join('')
+  const settings = { contextWindow: 0, autoCompactThreshold: '', maxOutputTokens: 0, autoContinueOnMaxTokens: true, autoReconnectOnDrop: true, autoContinueProgressStop: true }
+  const preview = {
+    zcodePlan: { modelContextWindow: 1_000_000, baseContextWindow: 1_000_000, effectiveContextWindow: 1_000_000, effectiveMaxOutputTokens: 128_000 },
+    zcodeStartPlan: { modelContextWindow: 1_000_000, baseContextWindow: 1_000_000, effectiveContextWindow: 1_000_000, effectiveMaxOutputTokens: 128_000 },
+  }
+  const updates = []
+  const render = overrides => flatten(mod.settings.RuntimeEcosystemContent({
+    settings,
+    preview,
+    draftThreshold: '',
+    loading: false,
+    saving: false,
+    error: null,
+    notice: null,
+    onUpdateField: (field, value) => updates.push([field, value]),
+    ...overrides,
+  }))
+  const nodes = render({})
+  const text = textOf(nodes)
+  assert.match(text, /GLM-5\.4、GLM-5\.3、GLM-5\.3-Flash 原生支持 1M/)
+  assert.match(text, /ZCode Plan（付费）当前生效预算/)
+  assert.match(text, /自动压缩窗口约 1M · 选定预算 1M \/ 模型上限 1M · 最大输出 128K/)
+  assert.match(text, /ZCode Start Plan（赠送）当前生效预算/)
+  const radios = nodes.filter(node => node.props && Object.hasOwn(node.props, 'data-context-window'))
+  assert.equal(radios.length, 5)
+  assert.equal(radios[0].props['aria-checked'], true)
+  radios[2].props.onClick()
+  radios[0].props.onClick()
+  assert.deepEqual(updates, [['contextWindow', 256_000]])
+
+  const maxOutputRadios = nodes.filter(node => node.props && node.props.role === 'radio' && node.type === 'button' && node.props.className === 'dcs-pref-choice' && !Object.hasOwn(node.props, 'data-context-window'))
+  assert.equal(maxOutputRadios.length, 5, 'default max-output option should be selected for numeric zero')
+  assert.equal(maxOutputRadios[0].children.join(''), '默认')
+  assert.equal(maxOutputRadios[0].props['aria-checked'], true)
+
+  const tuned = render({
+    settings: { ...settings, contextWindow: 512_000, autoCompactThreshold: '70%', maxOutputTokens: 65_536 },
+    preview: {
+      zcodePlan: { modelContextWindow: 1_000_000, baseContextWindow: 512_000, effectiveContextWindow: 358_400, effectiveMaxOutputTokens: 65_536 },
+      zcodeStartPlan: { modelContextWindow: 1_000_000, baseContextWindow: 512_000, effectiveContextWindow: 358_400, effectiveMaxOutputTokens: 65_536 },
+    },
+  })
+  assert.match(textOf(tuned), /自动压缩窗口约 358K · 选定预算 512K \/ 模型上限 1M · 最大输出 64K/)
+  assert.equal(tuned.filter(node => node.props && node.props['data-context-window'] === '512000')[0].props['aria-checked'], true)
+})
