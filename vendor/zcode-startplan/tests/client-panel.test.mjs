@@ -1537,7 +1537,10 @@ test('StartPlanActual: 展示已领取套餐的已用/总量、剩余与到期�
   assert.doesNotMatch(text, /undefined|NaN/)
   const empty = panel.render(panel.StartPlanActual({ startPlan: { plans: [], balances: [] } }))
   assert.match(textOf(empty), /尚未检测到已领取并生效的 Start Plan/)
-  assert.match(textOf(empty), /资格预览，不代表已到账/)
+  assert.doesNotMatch(textOf(empty), /体验套餐|资格预览/)
+  const past = panel.render(panel.StartPlanActual({ startPlan: { plans: [{ name: '旧活动', planId: 'old', endsAt: now - 1000 }], balances: [{ planId: 'old', showName: '旧余额' }, { showName: '有效余额', expiresAt: now + 60000 }] } }))
+  assert.doesNotMatch(textOf(past), /旧活动|旧余额/)
+  assert.match(textOf(past), /有效余额/)
 })
 
 test('AccountCard: 新实时额度区块接在余额区，旧余额条数量不变', () => {
@@ -1569,10 +1572,9 @@ test('AccountCard: 新实时额度区块接在余额区，旧余额条数量不�
   assert.equal(findAll(tree, (node) => node.props?.className === 'zsp-bar').length, 1, '余额条与实时额度条互不污染')
 })
 
-test('ClaimSection/Panel 源码：探测结果传入 Start Plan 预览，账号刷新并发拉取 /usage', () => {
+test('ClaimSection/Panel：不再显示静态体验套餐，账号刷新并发拉取 /usage', () => {
   const claimSrc = extractFunction('ClaimSection')
-  assert.match(claimSrc, /startPlan:\s*(?:data|payload|json)\??\.startPlan/, '探测响应里的 startPlan 要写入本地状态')
-  assert.match(claimSrc, /h\(StartPlanPreview,\s*\{\s*preview:\s*slot\.startPlan\s*\}\)/, 'Start Plan 必须以独立预览渲染')
+  assert.doesNotMatch(claimSrc, /StartPlanPreview|slot\.startPlan/)
   const panelSrc = extractFunction('Panel')
   assert.match(panelSrc, /fetch\(`\$\{API\}\/usage\?id=\$\{encodeURIComponent\(item\.id\)\}`\)/)
   assert.match(panelSrc, /setUsages\(\(prev\)\s*=>\s*\(\{[\s\S]{0,120}\[item\.id\]:\s*\{ loading: false, ok: true, quota: data\.quota, reset: data\.reset \}/)

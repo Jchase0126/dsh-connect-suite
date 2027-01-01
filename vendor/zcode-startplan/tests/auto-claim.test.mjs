@@ -51,6 +51,17 @@ const response = (body, { status = 200, seenHeaders } = {}) => ({
   ...(seenHeaders ? {} : {}),
 })
 
+test('过期或结束的营销活动与每日包不进入领取列表', async () => {
+  const plans = await fetchClaimablePlans(CREDENTIAL, async url => String(url).includes('/billing/preview')
+    ? response({ data: { plans: [{ plan_id: 'old', ends_at: 1700000000 }] } })
+    : response(touchResponse([
+      { ...delivery({ planId: 'past' }), expires_at: Date.now() - 1000 },
+      { ...delivery({ planId: 'closed' }), status: 'ended' },
+      { ...delivery({ planId: 'live' }), ends_at: Date.now() + 60000 },
+    ])))
+  assert.deepEqual(plans.map(plan => plan.planId), ['live'])
+})
+
 test('fetchClaimablePlans: 从 marketing/touch 投放按钮里提取 plan_id', async () => {
   let seen
   const fetchImpl = async (_url, init) => {

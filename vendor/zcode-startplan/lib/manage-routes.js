@@ -1012,13 +1012,16 @@ export function makeManageRoutes(deps) {
       const merged = new Map()
       for (const plan of plans) {
         const record = claimed.get(plan.planId)
+        if (record?.expiresAt > 0 && record.expiresAt <= Date.now()) continue
         merged.set(plan.planId, {
           ...plan,
+          ...(record?.expiresAt > 0 ? { expiresAt: record.expiresAt } : {}),
           claimed: record !== undefined,
           ...(record?.pending === true ? { pending: true } : {}),
         })
       }
       for (const [planId, record] of claimed) {
+        if (record.expiresAt > 0 && record.expiresAt <= Date.now()) continue
         if (merged.has(planId)) continue
         /** 只有活动前缀的记录才回填（plans[] 里的订阅类 plan 不是活动）。 */
         if (!/^zcode-v3-start-plan-/.test(planId)) continue
@@ -1043,7 +1046,7 @@ export function makeManageRoutes(deps) {
       writeJson(res, 200, {
         ok: true,
         plans: list,
-        sources: { campaign: plans.length, records: claimed.size },
+        sources: { campaign: plans.filter(plan => merged.has(plan.planId)).length, records: list.filter(plan => plan.claimed).length },
         startPlan: startPlanPreview === undefined ? null : startPlanPreview,
       })
     } catch (error) {

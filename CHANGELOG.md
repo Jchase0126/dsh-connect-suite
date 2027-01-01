@@ -2,6 +2,11 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.8] — 2027-01-01
+
+- 移除活动区静态体验套餐预览，过滤已结束的活动、到期领取记录及失效用量。保留有效赠送。
+- 整合测试 82/82，ZCode 测试 389/389。
+
 ## [1.6.7] — 2027-01-01
 
 - 在模型栏账号旁显示赠送额度已用百分比，未知时不虚构比例。

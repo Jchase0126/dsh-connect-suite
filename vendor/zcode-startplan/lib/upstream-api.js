@@ -742,6 +742,12 @@ export async function reportActivation(credential, fetchImpl = globalThis.fetch)
  * @param {typeof fetch} [fetchImpl]
  * @returns {Promise<Array<{ planId: string, campaignId?: string, priority: number, name?: string }>>}
  */
+function campaignWindow(row) {
+  const end = toEpochMs(num(row.ends_at ?? row.expires_at ?? row.end_time ?? row.endsAt ?? row.expiresAt) ?? 0)
+  const closed = /^(expired|ended|closed|inactive|cancelled|canceled|finished)$/i.test(String(row.status ?? ''))
+  return closed ? { closed: true } : end > 0 ? { expiresAt: end } : {}
+}
+
 export async function fetchClaimablePlans(credential, fetchImpl = globalThis.fetch) {
   const preview = await fetchPreviewPlans(credential, fetchImpl)
   const marketing = await fetchMarketingPlans(credential, fetchImpl)
@@ -753,11 +759,9 @@ export async function fetchClaimablePlans(credential, fetchImpl = globalThis.fet
       byId.set(plan.planId, plan)
       continue
     }
-    if (existing.campaignId === undefined && plan.campaignId !== undefined) {
-      byId.set(plan.planId, { ...existing, campaignId: plan.campaignId })
-    }
+    byId.set(plan.planId, { ...plan, ...existing })
   }
-  return [...byId.values()].sort((a, b) => b.priority - a.priority)
+  return [...byId.values()].filter(plan => !plan.closed && !(plan.expiresAt <= Date.now())).sort((a, b) => b.priority - a.priority)
 }
 
 /** 每日赠送来源（`/billing/preview`；参考实现实测每日包只在这里）。 */
@@ -782,6 +786,7 @@ async function fetchPreviewPlans(credential, fetchImpl) {
     if (typeof item.plan_id !== 'string' || item.plan_id.length === 0) continue
     plans.push({
       planId: item.plan_id,
+      ...campaignWindow(item),
       priority: num(item.priority) ?? 0,
       ...(typeof item.name === 'string' ? { name: item.name } : {}),
     })
@@ -855,6 +860,7 @@ function collectMarketingPlanMetas(root) {
     const planId = node.plan_id
     if (typeof planId === 'string' && planId.length > 0) {
       const meta = out.get(planId) ?? {}
+      Object.assign(meta, campaignWindow(node))
       if (typeof node.name === 'string' && node.name.length > 0) meta.name = node.name
       const priority = num(node.priority)
       if (priority !== undefined && meta.priority === undefined) meta.priority = priority
@@ -925,6 +931,9 @@ export function claimablePlansFromMarketingDeliveries(deliveries) {
       plans.push({
         planId,
         priority: meta.priority ?? fallbackPriority,
+        ...campaignWindow(delivery),
+        ...campaignWindow(meta),
+        ...(meta.closed ? { closed: true } : {}),
         ...(meta.name !== undefined ? { name: meta.name } : label.length > 0 ? { name: label } : {}),
         ...(meta.grantUnits !== undefined ? { grantUnits: meta.grantUnits, unitType: meta.unitType } : {}),
         ...(campaignId !== undefined ? { campaignId } : {}),

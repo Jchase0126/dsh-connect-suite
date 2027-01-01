@@ -664,12 +664,18 @@ window.__ModuleLoader__.load({
     function StartPlanActual(props) {
       const { startPlan } = props
       if (startPlan === null || typeof startPlan !== 'object') return null
-      const plans = Array.isArray(startPlan.plans) ? startPlan.plans : []
-      const balances = Array.isArray(startPlan.balances) ? startPlan.balances : []
+      const ended = ms => ms > 0 && ms <= Date.now()
+      const records = Array.isArray(startPlan.plans) ? startPlan.plans : []
+      const plans = records.filter(plan => !ended(plan.endsAt) && !/^(expired|inactive|ended|closed|cancelled|canceled|finished)$/i.test(plan.status))
+      const balances = (Array.isArray(startPlan.balances) ? startPlan.balances : []).filter(bucket => {
+        if (ended(bucket.expiresAt) || ended(bucket.periodEnd)) return false
+        const matches = plan => bucket.userPlanId ? plan.userPlanId === bucket.userPlanId : bucket.planId && plan.planId === bucket.planId
+        return !records.some(matches) || plans.some(matches)
+      })
       if (plans.length === 0 && balances.length === 0) {
         return h('div', { className: 'zsp-startplan', 'data-start-plan-actual': 'empty' },
           h('span', { className: 'zsp-usage-title' }, 'Start Plan 实际额度'),
-          h('span', { className: 'zsp-muted zsp-usage-detail' }, '尚未检测到已领取并生效的 Start Plan；上方体验套餐只是资格预览，不代表已到账。'))
+          h('span', { className: 'zsp-muted zsp-usage-detail' }, '尚未检测到已领取并生效的 Start Plan。'))
       }
       const now = Date.now()
       return h(
@@ -1218,7 +1224,6 @@ window.__ModuleLoader__.load({
               plans,
               error: undefined,
               sources: data.sources,
-              startPlan: data.startPlan === null || data.startPlan === undefined ? undefined : data.startPlan,
               emptyReason,
               ...(plans.length === 0
                 ? {
@@ -1246,7 +1251,7 @@ window.__ModuleLoader__.load({
       const claim = useCallback(
         async (id) => {
           /** plan_id 只来自探测结果 —— 没有手输路径（见渲染处注释）。 */
-          const target = state[id]?.plans?.find((plan) => plan.claimed !== true)
+          const target = state[id]?.plans?.find((plan) => plan.claimed !== true && !(plan.expiresAt > 0 && plan.expiresAt <= Date.now()))
           if (typeof target?.planId !== 'string' || target.planId.length === 0) {
             patch(id, { error: '当前没有探测到可领取的活动' })
             return
@@ -1469,7 +1474,7 @@ window.__ModuleLoader__.load({
                * plan_id 只作为**只读**标识展示。手工粘贴活动 id 的路径已移除 ——
                * 它只会让人填错、填过期的 id，然后白烧一次 captcha。
                */
-              const plans = Array.isArray(slot.plans) ? slot.plans : []
+              const plans = (Array.isArray(slot.plans) ? slot.plans : []).filter(plan => !(plan.expiresAt > 0 && plan.expiresAt <= Date.now()))
               /**
                * ⚠ 服务端领取成功后不再投放该活动（deliveries 变空）⇒ 已领账号靠
                * `billing/balance` 的领取记录补显（claimed: true）。一视同仁：
@@ -1514,7 +1519,6 @@ window.__ModuleLoader__.load({
                     : null,
                   ...plans.filter(plan => plan.claimed === true && plan !== displayed).map(plan =>
                     h('span', { key: plan.planId, className: 'zsp-muted' }, `${plan.name || plan.planId} · ${plan.pending ? '已领取 · 待生效' : '已领取'}`)),
-                  h(StartPlanPreview, { preview: slot.startPlan }),
                   slot.probing === true
                     ? h('span', { className: 'zsp-muted' }, '探测中…')
                     : plans.length > 1
