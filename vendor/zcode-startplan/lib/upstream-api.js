@@ -462,10 +462,12 @@ export async function fetchClaimedPlans(credential, fetchImpl = globalThis.fetch
         if (eff !== undefined && (effectiveAtSec === undefined || eff < effectiveAtSec)) effectiveAtSec = eff
       }
       const endsAt = num(row.ends_at)
+      const models = [...new Set(entitlements.map(ent => ent?.show_name).filter(name => typeof name === 'string' && name.trim()))]
       const priority = num(row.priority)
       out.set(planId, {
         plan_id: planId,
         claimed: true,
+        ...(models.length ? { giftModels: models } : {}),
         ...(typeof row.name === 'string' && row.name.length > 0 ? { name: row.name } : {}),
         ...(unitType !== undefined ? { unitType } : {}),
         ...(grantUnits !== undefined ? { grantUnits } : {}),

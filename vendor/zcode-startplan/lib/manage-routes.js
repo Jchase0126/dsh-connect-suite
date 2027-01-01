@@ -1018,6 +1018,10 @@ export function makeManageRoutes(deps) {
           ...plan,
           ...(record?.expiresAt > 0 ? { expiresAt: record.expiresAt } : {}),
           claimed: record !== undefined,
+          ...(record?.giftModels ? { giftModels: record.giftModels } : {}),
+          ...(record?.grantUnits !== undefined ? { grantUnits: record.grantUnits } : {}),
+          ...(record?.unitType ? { unitType: record.unitType } : {}),
+          ...(record?.name ? { name: record.name } : {}),
           ...(record?.pending === true ? { pending: true } : {}),
         })
       }
@@ -1031,6 +1035,7 @@ export function makeManageRoutes(deps) {
           priority: typeof record.priority === 'number' ? record.priority : 0,
           claimed: true,
           ...(record.name !== undefined ? { name: record.name } : {}),
+          ...(record.giftModels ? { giftModels: record.giftModels } : {}),
           ...(record.unitType !== undefined ? { unitType: record.unitType } : {}),
           ...(record.grantUnits !== undefined ? { grantUnits: record.grantUnits } : {}),
           ...(record.effectiveAt !== undefined ? { effectiveAt: record.effectiveAt } : {}),

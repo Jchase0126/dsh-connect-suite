@@ -116,6 +116,18 @@ window.__ModuleLoader__.load({
       .zsp-name-input:focus-visible{outline:none}
       .zsp-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 8px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}
       /* 探测到的 plan_id：只读展示（没有手输路径，见 ClaimSection 渲染处注释）。 */
+      .zsp-ticket{container-type:inline-size;position:relative;box-sizing:border-box;width:100%;min-width:0;color:#111c30;background:radial-gradient(ellipse at 92% 0%,#c5e1ff,transparent 67%),#f9fbff;border-radius:16px;overflow-wrap:anywhere;mask:radial-gradient(circle 9px at 0 calc(100% - 46px),transparent 97%,black) intersect,radial-gradient(circle 9px at 100% calc(100% - 46px),transparent 97%,black)}
+      .zsp-ticket-main{padding:17px 20px 19px}
+      .zsp-ticket-top,.zsp-ticket-note{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+      .zsp-ticket-top{font:bold 13px/1.4 system-ui;letter-spacing:.05em}
+      .zsp-ticket-top b{display:grid;place-items:center;width:21px;height:21px;border-radius:6px;background:#121b2b;color:white;font:italic 900 15px system-ui}
+      .zsp-ticket-top strong{margin-left:auto;color:#215f9d;text-align:right;max-width:68%}
+      .zsp-ticket-sum{margin:20px 0 8px;font:600 14px/1.2 system-ui;color:#52637b}
+      .zsp-ticket-sum b{color:#0c1524;font:800 clamp(22px,8cqi,36px)/1.2 system-ui;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+      .zsp-ticket-note{color:#465871;font-size:13px}
+      .zsp-ticket-note em{margin-left:auto;font:600 12px system-ui;color:#155d51;background:#d6f3eb;padding:3px 9px;border-radius:12px}
+      .zsp-ticket-foot{margin:0 13px;border-top:1px dashed #aebed3;box-sizing:border-box;height:46px;display:flex;align-items:center;justify-content:center;gap:6px;color:#475771;font:12px system-ui}
+      .zsp-ticket-foot b{color:#15243a;font-variant-numeric:tabular-nums}
       .zsp-plan-id{font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:4px;padding:1px 6px;user-select:all}
       /* 重启指引块：说明 + 可复制的启动命令。 */
       .zsp-restart-guide{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -1510,21 +1522,26 @@ window.__ModuleLoader__.load({
                   account.paidPlanExclusive === true
                     ? h('span', { className: 'zsp-muted', 'data-paid-plan-claim': 'true' }, '付费套餐账号 · 可检查并领取官方赠送活动，不消耗付费额度')
                     : null,
-                  h('code', { className: 'zsp-plan-id' }, planId ?? '—'),
-                  typeof displayed?.name === 'string' && displayed.name.length > 0
-                    ? h('span', { className: 'zsp-muted' }, displayed.name)
-                    : null,
-                  typeof displayed?.grantUnits === 'number'
-                    ? h('span', { className: 'zsp-muted' }, `+${displayed.grantUnits.toLocaleString()} ${displayed.unitType ?? ''}`.trim())
-                    : null,
-                  ...plans.filter(plan => plan.claimed === true && plan !== displayed).map(plan =>
-                    h('span', { key: plan.planId, className: 'zsp-muted' }, `${plan.name || plan.planId} · ${plan.pending ? '已领取 · 待生效' : '已领取'}`)),
+                  ...plans.filter(plan => plan === displayed || plan.claimed).map(plan => {
+                    const units = plan.grantUnits
+                    const unit = /^tokens?$/i.test(plan.unitType ?? '') ? 'Tokens' : plan.unitType ?? ''
+                    const date = plan.expiresAt > 0 ? new Date(plan.expiresAt).toLocaleString('zh-CN', { hour12: false }) : null
+                    return h('article', { className: 'zsp-ticket', key: plan.planId, title: plan.planId },
+                      h('div', { className: 'zsp-ticket-main' },
+                        h('div', { className: 'zsp-ticket-top' }, h('b', null, 'Z'), 'ZCODE', h('strong', null, plan.name || 'START PLAN')),
+                        h('div', { className: 'zsp-ticket-sum' }, h('b', null, Number.isFinite(units) ? units.toLocaleString('en-US') : '赠送额度'), Number.isFinite(units) ? ` ${unit}` : ''),
+                        h('div', { className: 'zsp-ticket-note' },
+                          h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: '#337bc1', strokeWidth: 1.8, 'aria-hidden': true }, h('path', { d: 'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8C2 8 6-3 12 8C18-3 22 8 12 8Z' })),
+                          [plan.giftModels?.join(' / ') || 'Start Plan', Number.isFinite(units) && units >= 10000 ? `${formatTokens(units)} ${unit}` : ''].filter(Boolean).join(' · '),
+                          h('em', null, plan.pending ? '待生效' : plan.claimed ? '已领取' : '未领取'))),
+                      h('div', { className: 'zsp-ticket-foot' }, date ? '有效期至' : '官方暂未提供截止时间', date ? h('b', null, date) : null))
+                  }),
                   slot.probing === true
                     ? h('span', { className: 'zsp-muted' }, '探测中…')
                     : plans.length > 1
                       ? h('span', { className: 'zsp-muted' }, `等 ${plans.length} 个活动`)
                       : null,
-                  allClaimed && slot.loading !== true
+                  allClaimed && pendingPlan && slot.loading !== true
                     ? h(
                         'span',
                         { className: 'zsp-muted' },

@@ -2,6 +2,11 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.7.0] — 2027-01-01
+
+- 官方赠送活动改为蓝白票券，显示活动名、赠送总量、权益名称、领取状态和有效期，活动 ID 移至悬停提示。
+- 整合测试 84/84，ZCode 测试 389/389。
+
 ## [1.6.9] — 2027-01-01
 
 - Start Plan 原生适配器：异常断流或短暂网络故障后，等待 3、6 秒最多续接两次。沿用原对话与已输出正文，工具调用延迟至完整流结束后交付。可能额外消耗额度。
