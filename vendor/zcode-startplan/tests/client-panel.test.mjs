@@ -1575,6 +1575,8 @@ test('formatClaimFeedback: captcha 失败不伪造 HTTP 状态，并给出真实
   assert.equal(formatClaimFeedback({ ok: true }), '✓ 领取成功')
   assert.equal(formatClaimFeedback({ ok: true, alreadyClaimed: true }), '✓ 领取成功（此前已领过，幂等）')
   assert.match(formatClaimFeedback({ ok: false, code: 'RISK_BLOCKED' }), /上游风控拦截/)
+  assert.match(formatClaimFeedback({ code: 3012 }), /暂停重试/)
+  assert.match(formatClaimFeedback({ code: 'VERIFICATION_UNAVAILABLE' }), /未提交领取/)
 
   const first = formatClaimFeedback({
     ok: false,

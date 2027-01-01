@@ -1102,6 +1102,11 @@ export function makeManageRoutes(deps) {
       return
     }
 
+    if (await deps.client.claimVerificationReady?.() === false) {
+      writeJson(res, 200, { ok: false, results: [{ planId, ok: false, code: 'VERIFICATION_UNAVAILABLE', message: '本机验证未就绪，未提交领取。请在官方 ZCode 客户端查看活动，或恢复验证后刷新。' }] })
+      return
+    }
+
     /**
      * captcha 产出**重试一次**。
      *

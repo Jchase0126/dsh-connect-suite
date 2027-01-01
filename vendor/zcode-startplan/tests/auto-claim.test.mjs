@@ -213,6 +213,16 @@ test('autoClaim: 非终态码（网络/异常）不记 seen，下轮重试', wit
   assert.match(results[0].error, /CDP 不可达/)
   assert.equal(failingCaptcha.seenSnapshot()['acct-a']?.['plan-y'], undefined, 'captcha 失败绝不入 seen')
   assert.equal(failingCaptcha.stats().seenCount, 0)
+  const offline = createAutoClaim(enabled({
+    pool, stateFile,
+    client: { claimVerificationReady: async () => false, mintCaptcha: async () => { mintCalls++ } },
+    fetchClaimablePlans: async () => [{ planId: 'plan-y' }],
+    claimPlan: async () => assert.fail('offline'),
+  }))
+  const before = mintCalls
+  assert.match((await offline.tick())[0].skipped, /验证未就绪/)
+  assert.equal(mintCalls, before)
+  assert.equal(offline.stats().seenCount, 0)
 }))
 
 test('autoClaim: 1003（已领过）与 1005（领完）同样入终态', withStateDir(async (dir) => {

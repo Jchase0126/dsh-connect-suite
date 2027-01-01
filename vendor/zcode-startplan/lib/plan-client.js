@@ -346,13 +346,17 @@ export class ZcodePlanClient {
     return ZCODE_CAPTCHA_FALLBACK
   }
 
+  async claimVerificationReady() {
+    if (typeof this.#minter?.probe !== 'function') return true
+    try { return (await this.#minter.probe())?.ok === true } catch { return false }
+  }
+
   /** 产出一个 captcha param（串行 + 退避闸门）。 */
   async mintCaptcha(signal) {
     const cooldown = this.#backoff.remainingMs(this.#now())
     if (cooldown > 0) {
       throw Object.assign(new Error(
-        `captcha 产出处于冷却中（连续 ${this.#backoff.failureStreak} 次失败），约 ${Math.ceil(cooldown / 1000)} 秒后可重试。` +
-        '这通常意味着设备信誉不足（上游把无感验证降级为滑块），继续重试只会让信誉更差。',
+        `captcha 产出处于冷却中（连续 ${this.#backoff.failureStreak} 次失败），约 ${Math.ceil(cooldown / 1000)} 秒后可重试。`,
       ), { code: 'CAPTCHA_COOLDOWN', captchaRetryAfterMs: cooldown })
     }
     const config = await this.#resolveCaptchaConfig()

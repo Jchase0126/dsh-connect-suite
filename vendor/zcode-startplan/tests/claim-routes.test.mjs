@@ -371,6 +371,25 @@ test('/claim: 真实客户端首败已进入冷却 → 只产出一次，保留�
   assert.equal(client.observability().captchaFailureStreak, 1, '无效重试不能把失败计数越推越高')
 })
 
+test('/claim: 本机验证离线不触发验证或冷却，恢复后重新检查', async () => {
+  let ready = false
+  let calls = 0
+  const client = new ZcodePlanClient({ pool, minter: {
+    probe: async () => ({ ok: ready }),
+    mint: async () => { calls++; return { param: 'test' } },
+  } })
+  const routes = buildRoutes(client)
+  const post = () => call(routes, '/api/zcode-start-plan/claim', { method: 'POST', body: { id: 'acc-1', planId: 'plan-high' } })
+  await withGlobalFetch(makeUpstream().fetchImpl, async () => {
+    assert.equal((await post()).body.results[0].code, 'VERIFICATION_UNAVAILABLE')
+    assert.equal(calls, 0)
+    assert.equal(client.observability().captchaFailureStreak, 0)
+    ready = true
+    assert.equal((await post()).body.ok, true)
+    assert.equal(calls, 1)
+  })
+})
+
 test('/claim: 1005（领完）原样回传业务码，不吞成含糊失败', async () => {
   const { fetchImpl, client } = makeUpstream({ claimCodes: [1005] })
   const routes = buildRoutes(client)

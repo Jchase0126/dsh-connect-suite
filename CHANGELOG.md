@@ -2,6 +2,12 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.5] — 2027-01-01
+
+- 本机验证未就绪时暂停手动及自动领取，保留活动探测，不触发验证冷却。
+- 可在官方客户端领取后点击「刷新领取记录」，按活动记录区分已领取和待生效；不根据余额猜测。
+- 整合测试 82/82、ZCode 测试 385/385 通过，未实领。
+
 ## [1.6.4] — 2027-01-01
 
 - ZCode Plan 独立使用 128,000 上下文预算，输出最多 32,768 token，保留更小的请求值。避免按赠送通道的百万窗口推迟压缩。已超限的旧会话请先压缩或新建会话。

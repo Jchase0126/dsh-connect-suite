@@ -171,6 +171,10 @@ export function createAutoClaim(deps) {
             results.push({ accountId: entry.id, planId: plan.planId, skipped: 'captcha 载体不可用' })
             continue
           }
+          if (await deps.client.claimVerificationReady?.() === false) {
+            results.push({ accountId: entry.id, planId: plan.planId, skipped: '本机验证未就绪，暂停领取' })
+            break
+          }
           let captcha
           try {
             captcha = await deps.client.mintCaptcha()

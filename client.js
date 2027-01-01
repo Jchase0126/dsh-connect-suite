@@ -2047,8 +2047,9 @@ window.__ModuleLoader__.load({
       if (item.ok === true) {
         return `✓ 领取成功${item.alreadyClaimed === true ? '（此前已领过，幂等）' : ''}`
       }
-      if (item.code === 'RISK_BLOCKED') {
-        return '⚠ 上游风控拦截（3012，非额度问题）：已自动清除本账号限流标记，可立即重试'
+      if (item.code === 'VERIFICATION_UNAVAILABLE') return `⚠ ${item.message ?? '本机验证未就绪，未提交领取。'}`
+      if (item.code === 'RISK_BLOCKED' || String(item.code) === '3012') {
+        return '⚠ 上游风控拦截（3012）：请暂停重试，在官方 ZCode 客户端查看账号状态。'
       }
       const reason = item.message ?? item.error ?? '未知原因'
       if (item.code === 'CAPTCHA_FAILED') {
@@ -2858,7 +2859,7 @@ window.__ModuleLoader__.load({
       const claim = useCallback(
         async (id) => {
           /** plan_id 只来自探测结果 —— 没有手输路径（见渲染处注释）。 */
-          const target = state[id]?.plans?.find((plan) => plan.claimed !== true) ?? state[id]?.plans?.[0]
+          const target = state[id]?.plans?.find((plan) => plan.claimed !== true)
           if (typeof target?.planId !== 'string' || target.planId.length === 0) {
             patch(id, { error: '当前没有探测到可领取的活动' })
             return
@@ -3043,7 +3044,7 @@ window.__ModuleLoader__.load({
                 'span',
                 { className: 'zsp-muted', title: captcha?.reason ?? undefined },
                 `连不上宿主调试端口 127.0.0.1:${captcha?.debugPort ?? 9229}：` +
-                '先彻底退出 DSH 再带端口重开（日常对话不受影响）。',
+                '本机验证未就绪，插件暂停领取。可在官方 ZCode 客户端用同一账号查看并领取活动，再回此页刷新核对记录。',
               ),
               restartGuide('__restartDebug'),
             ),
@@ -3058,7 +3059,7 @@ window.__ModuleLoader__.load({
             'span',
             { className: 'zsp-muted', style: { flex: '1 1 auto', minWidth: 0 } },
             autoClaim?.enabled === true
-              ? `自动领取已开启：定时探测，发现新活动自动领取${autoClaimSeenNote(autoClaim)}`
+              ? `自动领取已开启：${captchaReachable ? '定时探测，发现新活动自动领取' : '仅探测，等待本机验证恢复'}${autoClaimSeenNote(autoClaim)}`
               : '自动领取已关闭：探测仍然自动，领取需手动点',
           ),
           h(Toggle, {
@@ -3092,7 +3093,8 @@ window.__ModuleLoader__.load({
                * 否则用户只会看到一行无名灰字，仍认为「没有活动」。
                */
               const claimable = plans.find((plan) => plan.claimed !== true)
-              const planId = claimable?.planId ?? plans[0]?.planId
+              const displayed = claimable ?? plans[0]
+              const planId = displayed?.planId
               const allClaimed = plans.length > 0 && claimable === undefined
               const pendingPlan = plans.find((plan) => plan.pending === true)
               const formatWhen = (ms) =>
@@ -3117,12 +3119,14 @@ window.__ModuleLoader__.load({
                     ? h('span', { className: 'zsp-muted', 'data-paid-plan-claim': 'true' }, '付费套餐账号 · 可检查并领取官方赠送活动，不消耗付费额度')
                     : null,
                   h('code', { className: 'zsp-plan-id' }, planId ?? '—'),
-                  typeof plans[0]?.name === 'string' && plans[0].name.length > 0
-                    ? h('span', { className: 'zsp-muted' }, plans[0].name)
+                  typeof displayed?.name === 'string' && displayed.name.length > 0
+                    ? h('span', { className: 'zsp-muted' }, displayed.name)
                     : null,
-                  typeof plans[0]?.grantUnits === 'number'
-                    ? h('span', { className: 'zsp-muted' }, `+${plans[0].grantUnits.toLocaleString()} ${plans[0].unitType ?? ''}`.trim())
+                  typeof displayed?.grantUnits === 'number'
+                    ? h('span', { className: 'zsp-muted' }, `+${displayed.grantUnits.toLocaleString()} ${displayed.unitType ?? ''}`.trim())
                     : null,
+                  ...plans.filter(plan => plan.claimed === true && plan !== displayed).map(plan =>
+                    h('span', { key: plan.planId, className: 'zsp-muted' }, `${plan.name || plan.planId} · ${plan.pending ? '已领取 · 待生效' : '已领取'}`)),
                   h(StartPlanPreview, { preview: slot.startPlan }),
                   slot.probing === true
                     ? h('span', { className: 'zsp-muted' }, '探测中…')
@@ -3160,15 +3164,23 @@ window.__ModuleLoader__.load({
                     {
                       className: 'zsp-btn',
                       onClick: () => void claim(account.id),
-                      disabled: busy || slot.loading === true || slot.probing === true || claimable === undefined,
+                      disabled: !captchaReachable || busy || slot.loading === true || slot.probing === true || claimable === undefined,
                       title: claimable === undefined
                         ? (allClaimed
                             ? (pendingPlan === undefined ? '该账号已领取全部已知活动' : '该账号已领取该活动，正在待生效期（到点会计入额度）')
                             : emptyHint)
-                        : `领取 ${claimable.planId}`,
+                        : captchaReachable ? `领取 ${claimable.planId}` : '本机验证未就绪，请刷新账号状态',
                     },
                     slot.loading === true ? '领取中…' : allClaimed ? (pendingPlan === undefined ? '已领取' : '已领取 · 待生效') : '领取',
                   ),
+                  h('button', {
+                    className: 'zsp-btn', disabled: busy || slot.loading === true || slot.probing === true,
+                    onClick: async () => {
+                      patch(account.id, { results: undefined })
+                      await probe(account.id)
+                      await onClaimed?.()
+                    },
+                  }, '刷新领取记录'),
                 ),
               )
             })
