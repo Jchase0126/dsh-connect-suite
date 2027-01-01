@@ -23,18 +23,26 @@ function transient(error) {
     || (!code && /^(terminated|fetch failed|network error)$/i.test(error?.message ?? ''))
 }
 
+function unfinishedStep(options, text) {
+  if (!options.tools?.length || !options.messages?.some(m => m.role === 'tool' || (Array.isArray(m.content) && m.content.some(b => b?.type === 'tool-result')))) return false
+  const tail = text.trim().slice(-350)
+  if (/需要你|等待|确认后|请确认|是否|如果|建议|暂停|授权|请先|[？?]|```/.test(tail)) return false
+  return /(?:^|[。！？\n])\s*(?:我(?:现在|接下来)?|现在|接下来|然后)?(?:开始执行|继续执行|直接重跑|马上执行|先运行|接着运行|现在执行)[^。！？\n]{1,145}[。：:]?$/.test(tail)
+}
+
 export async function* recoverStream(client, request, wait = sleep) {
   const { options, signal } = request
   const id = Symbol()
   const entries = states.get(client) ?? new Map()
   states.set(client, entries)
   reconnectStatus(client, options.model)
-  let since, text = '', offset = 0
+  let since, text = '', offset = 0, checking = false
+  const priorUsage = {}
   const report = (phase, attempt) => {
     entries.set(id, { model: options.model, phase, attempt, since, until: Date.now() + (phase === 'waiting' ? 300000 : 8000) })
   }
   try {
-    for (let attempt = 0; ; attempt++) {
+    for (let attempt = 0; ; ) {
       const translator = new AnthropicStreamTranslator()
       let decoder, complete = false, nextOffset = offset, tools = false, committed = false
       const pending = []
@@ -42,7 +50,7 @@ export async function* recoverStream(client, request, wait = sleep) {
         signal?.throwIfAborted()
         const messages = text ? [...(options.messages ?? []),
           { role: 'assistant', content: [{ type: 'text', text }] },
-          { role: 'user', content: [{ type: 'text', text: '连接中断，请从中断处继续原任务，不重复已输出的文字或已执行的操作。' }] },
+          { role: 'user', content: [{ type: 'text', text: checking ? '[插件自动核对，非用户授权] 上一步只描述了下一步。请核对工具结果和原请求，未完成且已明确授权时继续；不要重放已执行或结果不确定的操作。已完成则总结，需要确认或遇阻则停止并说明。' : '连接中断，请从中断处继续原任务，不重复已输出的文字或已执行的操作。' }] },
         ] : options.messages
         const result = await client.call({ ...request, options: { ...options, messages } })
         decoder = result.decoder
@@ -66,9 +74,25 @@ export async function* recoverStream(client, request, wait = sleep) {
         signal?.throwIfAborted()
         if (!complete && !translator.error) throw Object.assign(new Error('上游提前断流'), { code: 'ECONNRESET' })
         committed = true
+        const final = translator.finish()
+        if (!checking && !tools && !translator.error && final.at(-1)?.reason?.kind === 'stop' && unfinishedStep(options, text)) {
+          for (const chunk of final) {
+            if (chunk.type === 'block-end') yield { ...chunk, index: chunk.index + offset }
+            if (chunk.type === 'usage') Object.assign(priorUsage, chunk.usage)
+          }
+          offset = nextOffset
+          checking = true
+          since = Date.now()
+          report('checking', attempt)
+          continue
+        }
+        if (checking) entries.delete(id)
         if (attempt) report(translator.error ? 'failed' : 'connected', attempt)
         if (!translator.error) yield* pending
-        for (const chunk of translator.finish()) {
+        for (const chunk of final) {
+          if (chunk.type === 'usage') for (const [key, value] of Object.entries(priorUsage)) {
+            if (typeof value === 'number') chunk.usage[key] = (chunk.usage[key] ?? 0) + value
+          }
           if (chunk.type === 'block-end') {
             chunk.index += offset
             if (translator.error && chunk.index >= nextOffset) continue
@@ -92,9 +116,9 @@ export async function* recoverStream(client, request, wait = sleep) {
       } finally {
         try { await decoder?.cancel?.() } catch { /* closed */ }
       }
-      await wait(attempt === 0 ? 3000 : 6000, undefined, { signal })
+      await wait(attempt++ === 0 ? 3000 : 6000, undefined, { signal })
     }
   } finally {
-    if (signal?.aborted || entries.get(id)?.phase === 'waiting') entries.delete(id)
+    if (signal?.aborted || ['waiting', 'checking'].includes(entries.get(id)?.phase)) entries.delete(id)
   }
 }

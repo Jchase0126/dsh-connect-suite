@@ -5,6 +5,16 @@ const options = { model: 'GLM-5.4', messages: [{role:'user', content:'task'}] }
 const text = value => ({data:{type:'content_block_start', index:0, content_block:{type:'text',text:value}}})
 const stop = {data:{type:'message_stop'}}
 const tool = id => ({data:{type:'content_block_start', index:1, content_block:{type:'tool_use',id,name:'write',input:{}}}})
+test('progress-only stop checks once, but never resumes confirmation or final summaries', async () => {
+  for (const [line, expected] of [['开始执行阶段 3。',2],['直接重跑阶段 3：移动步骤会跳过，然后完成链接重建。',2],['请确认。开始执行阶段 3。',1],['任务已完成。',1]]) {
+    let count = 0
+    const client = { call: async () => { count++; return { head: [text(line), stop] } } }
+    const chunks = await Array.fromAsync(recoverStream(client, { options: { ...options, tools: [{name:'read'}], messages: [...options.messages, {role:'tool',content:[]}] } }))
+    assert.equal(count, expected)
+    assert.equal(chunks.filter(c => c.type === 'finish').length, 1)
+  }
+})
+
 test('EOF resumes visible text, preserves history and discards incomplete tools', async () => {
   const calls = []
   const client = {call: async req => { calls.push(req); return {head: calls.length === 1 ? [text('one'),tool('lost')] : [text('two'),tool('ok'),stop]} }}

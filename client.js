@@ -4083,7 +4083,7 @@ window.__ModuleLoader__.load({
         ? ` · 已用 ${Number((Math.max(0, Math.min(1, shown.usedRatio)) * 100).toFixed(1))}%`
         : ''
       const recovery = routing?.reconnect
-      const label = recovery?.phase === 'waiting'
+      const label = recovery?.phase === 'checking' ? '正在核对未完成步骤…' : recovery?.phase === 'waiting'
         ? `正在重连 ${recovery.attempt}/2 · 已等待 ${Math.max(0, Math.floor((Date.now() - recovery.since) / 1000))} 秒`
         : recovery?.phase === 'connected' ? '重新连接成功'
         : recovery?.phase === 'failed' ? '重连失败' : shown !== undefined

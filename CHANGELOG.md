@@ -2,6 +2,11 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.7.1] — 2027-01-01
+
+- Start Plan 对有工具历史、只宣布行动就正常停止的部分中文回复追加一次未完成步骤核对，不直接重放命令，可能额外消耗额度。
+- 整合测试 85/85，ZCode 测试 389/389。
+
 ## [1.7.0] — 2027-01-01
 
 - 官方赠送活动改为蓝白票券，显示活动名、赠送总量、权益名称、领取状态和有效期，活动 ID 移至悬停提示。
