@@ -1508,6 +1508,17 @@ test('StartPlanPreview: 官方未返回/形状不完整时不渲染空壳；无�
   assert.doesNotMatch(textOf(noEntitlements), /undefined|NaN/)
 })
 
+test('赠送明细：精确用量、截止日期、剩余条和缺失字段', () => {
+  const panel = buildPanel()
+  const tree = panel.render(panel.StartPlanActual({ startPlan: { balances: [
+    { totalUnits: 100000000, remainingUnits: 90000000, expiresAt: 1800000000000 }, {},
+  ] } }))
+  assert.match(textOf(tree), /可用 90,000,000 · 已用 10,000,000 · 总量 100,000,000/)
+  assert.match(textOf(tree), /截止时间：2027/)
+  assert.match(textOf(tree), /可用 未知 · 已用 未知/)
+  assert.equal(findAll(tree, node => node.props?.style?.width === '90%').length, 1)
+})
+
 test('StartPlanActual: 展示已领取套餐的已用/总量、剩余与到期时间，空态不把资格预览说成到账', () => {
   const panel = buildPanel()
   const now = Date.now()

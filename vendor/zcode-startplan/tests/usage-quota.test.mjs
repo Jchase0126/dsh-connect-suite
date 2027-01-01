@@ -443,6 +443,18 @@ test('fetchBalance: 保留已领取 Start Plan 的真实套餐、用量、周期
   assert.equal(balance.total, 300_000_000)
 })
 
+test('活动只返回余额时，按明确赠送 ID 显示，不混入付费桶或虚构已用量', async () => {
+  const balance = await fetchBalance({ zcode_jwt: 'jwt', device_mid: 'mid' }, async () => jsonResponse({
+    code: 0, data: { plans: [], balances: [
+      { plan_id: 'zcode-v3-start-plan-1231-test', total_units: 100000000, remaining_units: 90000000, expires_at: 1800000000 },
+      { plan_id: 'coding-plan', total_units: 999 },
+    ] },
+  }))
+  assert.equal(balance.startPlan.balances.length, 1)
+  assert.equal(balance.startPlan.balances[0].expiresAt, 1800000000000)
+  assert.equal(balance.startPlan.balances[0].usedUnits, undefined)
+})
+
 test('fetchBalance: 没有 Start Plan 时不把其它付费套餐误标为 Start Plan 实际用量', async () => {
   const balance = await fetchBalance({ zcode_jwt: 'jwt', device_mid: 'mid' }, async () => jsonResponse({
     code: 0,

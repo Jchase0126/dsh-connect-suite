@@ -2,6 +2,11 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.6] — 2027-01-01
+
+- 付费账号下单独显示官方赠送额度、截止时间、已用与剩余，支持手动刷新及页面可见时每分钟更新。
+- 无明确赠送归属的余额不计入；字段缺失显示未知。整合测试 82/82、ZCode 回归 387/387。
+
 ## [1.6.5] — 2027-01-01
 
 - 本机验证未就绪时暂停手动及自动领取，保留活动探测，不触发验证冷却。

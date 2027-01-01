@@ -2304,16 +2304,22 @@ window.__ModuleLoader__.load({
             `${plan.name ?? 'Start Plan'} · ${status}${plan.endsAt ? ` · ${formatEffective(plan.endsAt)} 到期（${formatRemaining(plan.endsAt, now)}）` : ' · 未返回到期时间'}`)
         }),
         balances.map((bucket, index) => {
-          const total = Number(bucket.totalUnits) || 0
-          const used = Number(bucket.usedUnits) || 0
-          const remaining = Number.isFinite(Number(bucket.availableUnits)) ? Number(bucket.availableUnits) : Number(bucket.remainingUnits) || 0
-          const usedPercent = total > 0 ? Math.max(0, Math.min(100, Math.round((used / total) * 100))) : null
-          const endsAt = bucket.periodEnd ?? bucket.expiresAt
+          const total = bucket.totalUnits
+          const remaining = bucket.availableUnits ?? bucket.remainingUnits
+          const used = bucket.usedUnits ?? (Number.isFinite(total) && Number.isFinite(bucket.remainingUnits) && total >= bucket.remainingUnits ? total - bucket.remainingUnits : null)
+          const usedPercent = total > 0 && Number.isFinite(used) ? Math.max(0, Math.min(100, Math.round((used / total) * 100))) : null
+          const amount = n => Number.isFinite(n) ? formatTokens(n) : '未知'
+          const exact = n => Number.isFinite(n) ? n.toLocaleString('zh-CN') : '未知'
+          const date = ms => new Date(ms).toLocaleString('zh-CN', { hour12: false })
+          const endsAt = bucket.expiresAt || bucket.periodEnd
           return h('div', { key: `${bucket.bucketId ?? bucket.showName ?? 'bucket'}-${index}`, className: 'zsp-usage-limit' },
             h('span', { className: 'zsp-startplan-entitlement' },
-              `${bucket.showName ?? '套餐额度'}：已用 ${formatTokens(used)} / ${formatTokens(total)}${usedPercent === null ? '' : `（${usedPercent}%）`} · 剩余 ${formatTokens(remaining)}`),
+              `${bucket.showName ?? '套餐额度'}：已用 ${amount(used)} / ${amount(total)}${usedPercent === null ? '' : `（${usedPercent}%）`} · 剩余 ${amount(remaining)}`),
+            Number.isFinite(remaining) && total > 0 ? h('div', { className: 'zsp-usage-bar', 'data-low': remaining / total < 0.1 },
+              h('span', { style: { width: `${Math.min(100, Math.max(0, remaining / total * 100))}%` } })) : null,
+            h('span', { className: 'zsp-muted zsp-usage-detail' }, `可用 ${exact(remaining)} · 已用 ${exact(used)} · 总量 ${exact(total)} ${bucket.unitType ?? 'tokens'}`),
             h('span', { className: 'zsp-muted zsp-usage-detail' },
-              `${bucket.unitType ?? bucket.meter ?? 'tokens'}${Number.isFinite(endsAt) && endsAt > 0 ? ` · 本期至 ${formatEffective(endsAt)}（${formatRemaining(endsAt, now)}）` : ' · 未返回本期到期时间'}`))
+              `${bucket.expiresAt > 0 ? '截止时间' : '本期截止'}：${endsAt > 0 ? `${date(endsAt)}（${formatRemaining(endsAt, now)}）` : '官方未返回'}${bucket.periodEnd > 0 && bucket.periodEnd !== endsAt ? ` · 本期截止 ${date(bucket.periodEnd)}` : ''}`))
         }),
       )
     }
@@ -3508,6 +3514,37 @@ window.__ModuleLoader__.load({
      * 付费额度和模型仍只在 ZCode Plan 页展示和使用，领取赠送活动由 ClaimSection
      * 使用完整账号池独立处理。
      */
+    function GiftUsage({ account }) {
+      const [snapshot, setSnapshot] = useState({})
+      const [revision, refresh] = useState(0)
+      const root = useRef(null)
+      useEffect(() => {
+        const controller = new AbortController()
+        let loading = false
+        async function read() {
+          if (loading || document.hidden || root.current?.closest('[hidden]')) return
+          loading = true
+          try {
+            const response = await fetch(`${API}/balance?id=${encodeURIComponent(account.id)}`, { cache: 'no-store', signal: controller.signal })
+            const result = await response.json()
+            if (!response.ok || !result.balance) throw new Error('不可用')
+            if (!controller.signal.aborted) setSnapshot({ plan: result.balance.startPlan ?? {}, at: Date.now() })
+          } catch {
+            if (!controller.signal.aborted) setSnapshot(prev => ({ ...prev, stale: true }))
+          } finally { loading = false }
+        }
+        void read()
+        const timer = setInterval(read, 60000)
+        document.addEventListener('visibilitychange', read)
+        return () => { clearInterval(timer); controller.abort(); document.removeEventListener('visibilitychange', read) }
+      }, [account, revision])
+      return h('div', { ref: root, className: 'zsp-card' },
+        h('div', { className: 'zsp-row' }, h('strong', null, `${account.nickname} · 赠送额度`),
+          h('span', { className: 'zsp-spacer' }), h('button', { className: 'zsp-btn', onClick: () => refresh(n => n + 1) }, '刷新额度')),
+        h('span', { className: 'zsp-muted' }, snapshot.stale ? (snapshot.at ? `刷新失败 · 以下为 ${new Date(snapshot.at).toLocaleString()} 的记录` : '暂时无法查询赠送额度') : snapshot.at ? `更新于 ${new Date(snapshot.at).toLocaleTimeString()} · 每分钟刷新` : '查询中…'),
+        snapshot.plan ? h(StartPlanActual, { startPlan: snapshot.plan }) : null)
+    }
+
     function OtherPlanAccountCard(props) {
       const { account, busy, confirmId, setConfirmId, onRemove } = props
       const index = Number.isFinite(Number(account.index)) && account.index !== null && account.index !== '' ? `#${account.index}` : undefined
@@ -4472,14 +4509,14 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'zsp-other-accounts', role: 'group', 'aria-label': '已登录的其他套餐账号' },
               otherAccounts.map((account) =>
-                h(OtherPlanAccountCard, {
+                h('div', { key: account.id }, h(OtherPlanAccountCard, {
                   key: account.id,
                   account,
                   busy,
                   confirmId,
                   setConfirmId,
                   onRemove: () => void act('/remove', { id: account.id }),
-                }),
+                }), h(GiftUsage, { account })),
               ),
             )
           : null,

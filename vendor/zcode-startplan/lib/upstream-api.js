@@ -645,7 +645,8 @@ function buildBalancePayload(data) {
     const planId = typeof item.plan_id === 'string' ? item.plan_id : undefined
     const userPlanId = typeof item.user_plan_id === 'string' ? item.user_plan_id : undefined
     // 没有展示中的 Start Plan 时，其它套餐的余额桶同样不能混入。
-    if (planIds.size === 0 || (!planIds.has(planId) && !planIds.has(userPlanId))) continue
+    const explicitGift = /^zcode-v\d+-start-plan(?:-|$)/i.test(planId ?? '') && !otherIds.has(userPlanId)
+    if (!explicitGift && !planIds.has(planId) && !planIds.has(userPlanId)) continue
     const ownerPlan = planById.get(userPlanId) ?? planById.get(planId)
     const periodStart = toEpochMs(num(item.period_start) ?? 0)
     const periodEnd = toEpochMs(num(item.period_end) ?? 0)
@@ -657,10 +658,10 @@ function buildBalancePayload(data) {
       showName: typeof item.show_name === 'string' ? item.show_name : undefined,
       unitType: typeof item.unit_type === 'string' ? item.unit_type : undefined,
       meter: typeof item.meter === 'string' ? item.meter : undefined,
-      totalUnits: num(item.total_units) ?? 0,
-      usedUnits: num(item.used_units) ?? 0,
-      remainingUnits: num(item.remaining_units) ?? 0,
-      availableUnits: num(item.available_units) ?? num(item.remaining_units) ?? 0,
+      totalUnits: num(item.total_units),
+      usedUnits: num(item.used_units),
+      remainingUnits: num(item.remaining_units),
+      availableUnits: num(item.available_units) ?? num(item.remaining_units),
       ...(periodStart > 0 ? { periodStart } : {}),
       ...(periodEnd > 0 ? { periodEnd } : {}),
       expiresAt: toEpochMs(num(item.expires_at) ?? 0) || ownerPlan?.endsAt || 0,
