@@ -317,17 +317,18 @@ test('one settings entry keeps all three distinct views alive while switching ta
   const initial = flatten(render(shell, props))
   assert.equal(initial.some(node => node.props && node.props['data-connect-suite'] === 'settings'), true)
   const initialTabs = tabsOf(initial)
-  assert.equal(initialTabs.length, 3)
-  assert.deepEqual(initialTabs.map(tab => tab.children.join('')), ['connect-suite-settings:tab.zcodePlan', 'ZCode Start Plan', 'connect-suite-settings:tab.autoclaw'])
+  assert.equal(initialTabs.length, 4)
+  assert.deepEqual(initialTabs.map(tab => tab.children.join('')), ['connect-suite-settings:tab.zcodePlan', 'ZCode Start Plan', 'connect-suite-settings:tab.autoclaw', 'connect-suite-settings:tab.runtime'])
   assert.equal(initialTabs[0].props['aria-selected'], false)
   assert.equal(initialTabs[1].props['aria-selected'], false)
   assert.equal(initialTabs[2].props['aria-selected'], true)
+  assert.equal(initialTabs[3].props['aria-selected'], false)
   assert.equal(initialTabs[0].props.id.endsWith('-zcode-plan-tab'), true)
   assert.equal(initialTabs[1].props.id.endsWith('-zcode-tab'), true)
   assert.equal(initialTabs[2].props.id.endsWith('-autoclaw-tab'), true)
-  // AutoClaw is still the default view, placed at the far right of the tab
-  // bar. Neither ZCode view is mounted until first
-  // selected, so opening settings sends no ZCode account or cache requests.
+  assert.equal(initialTabs[3].props.id.endsWith('-runtime-tab'), true)
+  // AutoClaw is still the default view. Secondary tabs are mounted lazily on
+  // first selection so opening settings sends no ZCode or runtime requests.
   assert.equal(initial.some(node => node.type === props.autoclaw.component), true)
   assert.equal(initial.some(node => node.type === props.zcode.component), false)
   assert.equal(panelsOf(initial).length, 1)
@@ -351,24 +352,23 @@ test('one settings entry keeps all three distinct views alive while switching ta
   assert.equal(zPanel.props.id.endsWith('-zcode-panel'), true)
   assert.equal(zPanel.props['aria-labelledby'], zcodeTabs[1].props.id)
 
-  zcodeTabs[2].props.onClick()
-  const backToAuto = flatten(render(shell, props))
-  assert.equal(tabsOf(backToAuto)[2].props['aria-selected'], true)
-  assert.equal(panelsOf(backToAuto).find(panel => panel.props.className.includes('dcs-view-autoclaw')).props.hidden, false)
-  assert.equal(panelsOf(backToAuto).find(panel => panel.props.className.includes('dcs-view-zcode')).props.hidden, true)
-  assert.equal(backToAuto.some(node => node.type === props.zcode.component), true, 'ZCode remains lazily visited only once')
+  zcodeTabs[3].props.onClick()
+  const runtimeView = flatten(render(shell, props))
+  assert.equal(tabsOf(runtimeView)[3].props['aria-selected'], true)
+  assert.equal(panelsOf(runtimeView).find(panel => panel.props.className.includes('dcs-view-runtime')).props.hidden, false)
+  assert.equal(panelsOf(runtimeView).find(panel => panel.props.className.includes('dcs-view-autoclaw')).props.hidden, true)
 
   // Arrow keys switch and move the controlled selection (focus itself is
   // delegated to the real tab DOM when available).
   let prevented = false
-  tabsOf(backToAuto)[2].props.onKeyDown({
+  tabsOf(runtimeView)[3].props.onKeyDown({
     key: 'ArrowRight',
     preventDefault() { prevented = true },
     currentTarget: { parentElement: null },
   })
   const afterKey = flatten(render(shell, props))
   assert.equal(prevented, true)
-  assert.equal(tabsOf(afterKey)[0].props['aria-selected'], true, 'ArrowRight wraps from the rightmost AutoClaw tab to ZCode Plan')
+  assert.equal(tabsOf(afterKey)[0].props['aria-selected'], true, 'ArrowRight wraps from the rightmost Runtime tab to ZCode Plan')
 
   cleanup()
   fake.dispose()

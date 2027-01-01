@@ -27,10 +27,43 @@ import {
   normalizeZcodePlanPreferences,
   readZcodePlanPreferences,
 } from './zcode-plan-preferences.js'
+import {
+  DEFAULT_RUNTIME_SETTINGS,
+  normalizeRuntimeSettings,
+  readRuntimeSettings,
+  resolveEffectiveContextWindow,
+  resolveEffectiveMaxTokens,
+} from './runtime-settings.js'
 
 export const ZCODE_PLAN_PROVIDER = 'zcode-plan'
 export const ZCODE_PLAN_DISPLAY_NAME = 'ZCode Plan（官方付费 Coding Plan）'
 const OFFICIAL_CLIENT_VERSION = '4.2.1'
+const MAX_LENGTH_CONTINUATIONS = 2
+const LENGTH_RESUME_PROMPT = '回答因达到单次输出上限被截断，请紧接上文未完成处继续输出，不要重复已有内容。'
+
+function applyRuntimeBudget(model, runtimeSettings) {
+  if (!model || typeof model !== 'object') return model
+  const baseWindow = Number.isSafeInteger(model.contextWindow) && model.contextWindow > 0 ? model.contextWindow : 200_000
+  const baseMax = Number.isSafeInteger(model.maxTokens) && model.maxTokens > 0 ? model.maxTokens : 32_768
+  return {
+    ...model,
+    contextWindow: resolveEffectiveContextWindow(baseWindow, runtimeSettings?.autoCompactThreshold),
+    maxTokens: resolveEffectiveMaxTokens(baseMax, runtimeSettings?.maxOutputTokens, 128_000),
+  }
+}
+
+function addUsage(target, usage) {
+  if (!usage || typeof usage !== 'object') return target
+  const next = {
+    inputTokens: (target?.inputTokens ?? 0) + (usage.inputTokens ?? 0),
+    outputTokens: (target?.outputTokens ?? 0) + (usage.outputTokens ?? 0),
+  }
+  const cacheRead = (target?.cacheReadTokens ?? 0) + (usage.cacheReadTokens ?? 0)
+  const cacheWrite = (target?.cacheWriteTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+  if (cacheRead > 0) next.cacheReadTokens = cacheRead
+  if (cacheWrite > 0) next.cacheWriteTokens = cacheWrite
+  return next
+}
 const ORIGIN = Object.freeze({
   bigmodel: 'https://open.bigmodel.cn',
   zai: 'https://api.z.ai',
@@ -239,6 +272,9 @@ export function createZcodePlanProvider(options = {}) {
   const preferenceReader = typeof options.readPreferences === 'function'
     ? options.readPreferences
     : () => readZcodePlanPreferences({ dataDir })
+  const runtimeSettingsReader = typeof options.readRuntimeSettings === 'function'
+    ? options.readRuntimeSettings
+    : () => readRuntimeSettings({ dataDir })
   const accountsProvider = typeof options.listAccounts === 'function'
     ? options.listAccounts
     : Array.isArray(options.accounts) ? () => options.accounts : undefined
@@ -278,6 +314,14 @@ export function createZcodePlanProvider(options = {}) {
     }
   }
 
+  async function effectiveRuntimeSettings() {
+    try {
+      return normalizeRuntimeSettings(await runtimeSettingsReader()) ?? { ...DEFAULT_RUNTIME_SETTINGS }
+    } catch {
+      return { ...DEFAULT_RUNTIME_SETTINGS }
+    }
+  }
+
   async function getToken(account, signal) {
     const credential = account.credential
     const channel = channelOf(credential)
@@ -301,15 +345,25 @@ export function createZcodePlanProvider(options = {}) {
     providerRetryPolicy() {},
     async listModels(requestedProvider) {
       const target = requestedProvider ?? provider
-      const preference = (await effectivePreferences()).defaultReasoningEffort
-      return (await selectedModels()).map(model => withZcodePlanDefaultReasoning(toModelInfo(target, model), preference))
+      const [preferences, runtimeSettings, models] = await Promise.all([
+        effectivePreferences(),
+        effectiveRuntimeSettings(),
+        selectedModels(),
+      ])
+      const preference = preferences.defaultReasoningEffort
+      return models.map(model => withZcodePlanDefaultReasoning(toModelInfo(target, applyRuntimeBudget(model, runtimeSettings)), preference))
     },
     async resolveModel(requestedProvider, model) {
       const target = requestedProvider ?? provider
-      const found = (await selectedModels()).find(item => item.id === model)
+      const [preferences, runtimeSettings, models] = await Promise.all([
+        effectivePreferences(),
+        effectiveRuntimeSettings(),
+        selectedModels(),
+      ])
+      const found = models.find(item => item.id === model)
       if (!found) return { provider: target, id: model, name: model }
-      const preference = (await effectivePreferences()).defaultReasoningEffort
-      return withZcodePlanDefaultReasoning(toModelInfo(target, found), preference)
+      const preference = preferences.defaultReasoningEffort
+      return withZcodePlanDefaultReasoning(toModelInfo(target, applyRuntimeBudget(found, runtimeSettings)), preference)
     },
     async prepareCall(requestedProvider, model, signal) {
       return {
@@ -327,10 +381,14 @@ export function createZcodePlanProvider(options = {}) {
         let failure
         try {
           if (callOptions?.signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' })
-          const preference = await effectivePreferences()
-          const selected = (await selectedModels()).find(item => item.id === callOptions?.model)
+          const [preference, runtimeSettings, models] = await Promise.all([
+            effectivePreferences(),
+            effectiveRuntimeSettings(),
+            selectedModels(),
+          ])
+          const selected = models.find(item => item.id === callOptions?.model)
             ?? metadataFor(String(callOptions?.model ?? ''))
-          const info = withZcodePlanDefaultReasoning(selected, preference.defaultReasoningEffort)
+          const info = withZcodePlanDefaultReasoning(applyRuntimeBudget(selected, runtimeSettings), preference.defaultReasoningEffort)
           const activePool = await pool()
           if (activePool === undefined) throw new Error('provider disposed')
           const accounts = activePool.list({ withCredentials: true }).filter(account => account.enabled === true && loginTokenOf(account.credential, channelOf(account.credential)).length > 0)
@@ -339,79 +397,167 @@ export function createZcodePlanProvider(options = {}) {
           const effectiveEffort = callOptions?.reasoningEffort ?? info.reasoning?.defaultEffort ?? info.defaultReasoningLevel
           const maxTokens = Number.isSafeInteger(callOptions.maxTokens) && callOptions.maxTokens > 0
             ? Math.min(callOptions.maxTokens, info.maxTokens) : info.maxTokens
-          const body = buildZcodePlanBody({ ...callOptions, maxTokens, model: info.id, reasoningEffort: effectiveEffort }, {
-            supportsImages: info.supportsImage !== false,
-            resolvedImages,
-            responseDetail: preference.responseDetail,
-            onDrop: type => log(`[zcode-plan] normalized history dropped ${type}`),
-          })
-          const payload = JSON.stringify(body)
+          const baseMessages = Array.isArray(callOptions.messages) ? callOptions.messages : []
+          const buildPayload = (messages) => JSON.stringify(buildZcodePlanBody(
+            { ...callOptions, messages, maxTokens, model: info.id, reasoningEffort: effectiveEffort },
+            {
+              supportsImages: info.supportsImage !== false,
+              resolvedImages,
+              responseDetail: preference.responseDetail,
+              onDrop: type => log(`[zcode-plan] normalized history dropped ${type}`),
+            },
+          ))
+          const allowAutoContinue = runtimeSettings.autoContinueOnMaxTokens !== false
           let lastFailure
           for (const account of accounts) {
-            const translator = new AnthropicStreamTranslator()
             let emitted = false
+            let continuation = 0
+            let blockOffset = 0
+            let nextOffset = 0
+            let priorUsage
+            let accumulatedText = ''
+            let hasToolCall = false
             try {
               const token = await getToken(account, callOptions.signal)
-              if (callOptions?.signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' })
-              const request = () => fetchImpl(`${token.origin}/api/anthropic/v1/messages`, {
-                method: 'POST',
-                headers: {
-                  authorization: `Bearer ${token.accessToken}`,
-                  'content-type': 'application/json',
-                  'anthropic-version': '2023-06-01',
-                  accept: 'text/event-stream',
-                  'user-agent': withDshAttribution(`ZCode/${OFFICIAL_CLIENT_VERSION}`),
-                },
-                body: payload,
-                signal: callOptions.signal,
-              })
-              let response = await request()
-              if ([502, 503, 504].includes(response.status) && !response.headers?.has('retry-after')) {
-                await response.body?.cancel().catch(() => {})
-                await delay(400, undefined, { signal: callOptions.signal })
-                response = await request()
-              }
-              if (!response.ok) {
-                const status = response.status
-                let errorText = ''
-                if (typeof response.text === 'function') {
-                  try { errorText = (await response.text()).slice(0, 131072) } catch { /* body unavailable */ }
-                } else {
+              while (true) {
+                if (callOptions?.signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' })
+                const passMessages = continuation === 0
+                  ? baseMessages
+                  : [
+                      ...baseMessages,
+                      { role: 'assistant', content: [{ type: 'text', text: accumulatedText }] },
+                      { role: 'user', content: [{ type: 'text', text: LENGTH_RESUME_PROMPT }] },
+                    ]
+                const payload = buildPayload(passMessages)
+                const translator = new AnthropicStreamTranslator()
+                const request = () => fetchImpl(`${token.origin}/api/anthropic/v1/messages`, {
+                  method: 'POST',
+                  headers: {
+                    authorization: `Bearer ${token.accessToken}`,
+                    'content-type': 'application/json',
+                    'anthropic-version': '2023-06-01',
+                    accept: 'text/event-stream',
+                    'user-agent': withDshAttribution(`ZCode/${OFFICIAL_CLIENT_VERSION}`),
+                  },
+                  body: payload,
+                  signal: callOptions.signal,
+                })
+                let response = await request()
+                if ([502, 503, 504].includes(response.status) && !response.headers?.has('retry-after')) {
                   await response.body?.cancel().catch(() => {})
+                  await delay(400, undefined, { signal: callOptions.signal })
+                  response = await request()
                 }
-                if (status === 401 || status === 403) tokenCache.delete(`${account.id}|${token.channel}|${fingerprint(loginTokenOf(account.credential, token.channel))}`)
-                const classified = classifyZcodePlanHttpError(status, errorText)
-                const detailCode = classified.upstreamCode === undefined ? '' : `（上游错误码 ${classified.upstreamCode}）`
-                lastFailure = failureOf({ code: classified.code })
-                lastFailure.message = `ZCode Plan HTTP ${status}：${lastFailure.message}${classified.code === 'CONTEXT_WINDOW_EXCEEDED' || classified.code === 'INVALID_REQUEST' ? detailCode : ''}`
-                // 参数或上下文问题换账号也不会变好；鉴权/额度/服务故障才尝试下一个候选。
-                if (classified.code === 'INVALID_REQUEST' || classified.code === 'CONTEXT_WINDOW_EXCEEDED') break
-                continue
-              }
-              let complete = false
-              for await (const event of readSseEvents(response.body)) {
-                if (event.data?.type === 'message_stop' || event.data?.delta?.stop_reason) complete = true
-                for (const chunk of translator.push(event)) {
-                  emitted = true
+                if (!response.ok) {
+                  const status = response.status
+                  let errorText = ''
+                  if (typeof response.text === 'function') {
+                    try { errorText = (await response.text()).slice(0, 131072) } catch { /* body unavailable */ }
+                  } else {
+                    await response.body?.cancel().catch(() => {})
+                  }
+                  if (continuation > 0 && emitted) {
+                    log(`[zcode-plan] 自动续写 HTTP ${status}，保留已输出内容并以 max-tokens 结束`)
+                    yield { type: 'usage', usage: priorUsage ?? { inputTokens: 0, outputTokens: 0 } }
+                    yield { type: 'finish', reason: { kind: 'max-tokens' } }
+                    return
+                  }
+                  if (status === 401 || status === 403) tokenCache.delete(`${account.id}|${token.channel}|${fingerprint(loginTokenOf(account.credential, token.channel))}`)
+                  const classified = classifyZcodePlanHttpError(status, errorText)
+                  const detailCode = classified.upstreamCode === undefined ? '' : `（上游错误码 ${classified.upstreamCode}）`
+                  lastFailure = failureOf({ code: classified.code })
+                  lastFailure.message = `ZCode Plan HTTP ${status}：${lastFailure.message}${classified.code === 'CONTEXT_WINDOW_EXCEEDED' || classified.code === 'INVALID_REQUEST' ? detailCode : ''}`
+                  // 参数或上下文问题换账号也不会变好；鉴权/额度/服务故障才尝试下一个候选。
+                  if (classified.code === 'INVALID_REQUEST' || classified.code === 'CONTEXT_WINDOW_EXCEEDED') {
+                    failure = lastFailure
+                  }
+                  break
+                }
+                let complete = false
+                let passEmitted = false
+                for await (const event of readSseEvents(response.body)) {
+                  if (event.data?.type === 'message_stop' || event.data?.delta?.stop_reason) complete = true
+                  for (const rawChunk of translator.push(event)) {
+                    const chunk = typeof rawChunk.index === 'number' && blockOffset > 0
+                      ? { ...rawChunk, index: rawChunk.index + blockOffset }
+                      : rawChunk
+                    if (typeof chunk.index === 'number') nextOffset = Math.max(nextOffset, chunk.index + 1)
+                    if (chunk.type === 'text-delta' && typeof chunk.text === 'string') accumulatedText += chunk.text
+                    if (chunk.blockType === 'tool-call' || (chunk.type === 'block-start' && chunk.block?.type === 'tool-call')) hasToolCall = true
+                    if (chunk.type === 'tool-call-delta') hasToolCall = true
+                    emitted = true
+                    passEmitted = true
+                    yield scrubFailureChunk(chunk)
+                  }
+                  if (translator.error) break
+                }
+                if (translator.error !== undefined) {
+                  if (continuation > 0 && emitted) {
+                    log('[zcode-plan] 自动续写流内出错，保留已输出内容并以 max-tokens 结束')
+                    yield { type: 'usage', usage: priorUsage ?? { inputTokens: 0, outputTokens: 0 } }
+                    yield { type: 'finish', reason: { kind: 'max-tokens' } }
+                    return
+                  }
+                  const streamCode = isContextOverflowError(translator.error) ? 'CONTEXT_WINDOW_EXCEEDED' : mapErrorCode(translator.error)
+                  failure = failureOf({ code: streamCode })
+                  failure.message = '流内错误：' + failure.message
+                  break
+                }
+                if (!complete || !passEmitted) {
+                  if (continuation > 0 && emitted) {
+                    log('[zcode-plan] 自动续写响应提前结束，保留已输出内容并以 max-tokens 结束')
+                    yield { type: 'usage', usage: priorUsage ?? { inputTokens: 0, outputTokens: 0 } }
+                    yield { type: 'finish', reason: { kind: 'max-tokens' } }
+                    return
+                  }
+                  failure = { code: 'PROVIDER_ERROR', message: 'ZCode Plan 响应为空或流提前中断，未自动重放工具调用。' }
+                  break
+                }
+                const tail = translator.finish()
+                let finishChunk
+                for (const rawChunk of tail) {
+                  if (rawChunk.type === 'usage') {
+                    priorUsage = addUsage(priorUsage, rawChunk.usage)
+                    continue
+                  }
+                  if (rawChunk.type === 'finish') {
+                    finishChunk = rawChunk
+                    continue
+                  }
+                  const chunk = typeof rawChunk.index === 'number' && blockOffset > 0
+                    ? { ...rawChunk, index: rawChunk.index + blockOffset }
+                    : rawChunk
+                  if (typeof chunk.index === 'number') nextOffset = Math.max(nextOffset, chunk.index + 1)
                   yield scrubFailureChunk(chunk)
                 }
-                if (translator.error) break
-              }
-              if (translator.error !== undefined) {
-                const streamCode = isContextOverflowError(translator.error) ? 'CONTEXT_WINDOW_EXCEEDED' : mapErrorCode(translator.error)
-                failure = failureOf({ code: streamCode })
-                failure.message = '流内错误：' + failure.message
-              } else if (!complete || !emitted) {
-                failure = { code: 'PROVIDER_ERROR', message: 'ZCode Plan 响应为空或流提前中断，未自动重放工具调用。' }
-              } else {
-                for (const chunk of translator.finish()) yield scrubFailureChunk(chunk)
+                if (
+                  allowAutoContinue
+                  && (finishChunk?.reason?.kind === 'max-tokens' || finishChunk?.reason?.kind === 'length')
+                  && !hasToolCall
+                  && continuation < MAX_LENGTH_CONTINUATIONS
+                  && accumulatedText.trim().length > 0
+                  && !callOptions?.signal?.aborted
+                ) {
+                  continuation += 1
+                  blockOffset = nextOffset
+                  log(`[zcode-plan] 输出触达上限，自动续写第 ${continuation}/${MAX_LENGTH_CONTINUATIONS} 次`)
+                  continue
+                }
+                yield { type: 'usage', usage: priorUsage ?? { inputTokens: 0, outputTokens: 0 } }
+                yield scrubFailureChunk(finishChunk ?? { type: 'finish', reason: { kind: 'stop' } })
                 return
               }
-              break
+              if (failure !== undefined) break
             } catch (error) {
               if (error?.name === 'AbortError' || callOptions?.signal?.aborted) {
                 failure = { code: 'ABORTED', message: 'ZCode Plan 请求已取消或超时。' }
                 break
+              }
+              if (continuation > 0 && emitted) {
+                log('[zcode-plan] 自动续写异常中断，保留已输出内容并以 length 结束')
+                yield { type: 'usage', usage: priorUsage ?? { inputTokens: 0, outputTokens: 0 } }
+                yield { type: 'finish', reason: { kind: 'length' } }
+                return
               }
               lastFailure = failureOf(error)
               if (emitted) {

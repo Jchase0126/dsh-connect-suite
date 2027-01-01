@@ -4895,6 +4895,7 @@ window.__ModuleLoader__.load({
           tabsLabel: 'Zcodivity views',
           'tab.autoclaw': 'AutoClaw',
           'tab.zcodePlan': 'ZCode Plan',
+          'tab.runtime': 'Runtime & Ecosystem',
         },
         zh: {
           label: 'Zcodivity',
@@ -4903,6 +4904,7 @@ window.__ModuleLoader__.load({
           tabsLabel: 'Zcodivity 视图',
           'tab.autoclaw': 'AutoClaw',
           'tab.zcodePlan': 'ZCode Plan',
+          'tab.runtime': '运行与生态',
         },
       }
       const CSS = `
@@ -4910,12 +4912,12 @@ window.__ModuleLoader__.load({
         .dcs-page *, .dcs-page *::before, .dcs-page *::after { box-sizing: border-box; }
         .dcs-page ::selection { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
         .dcs-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; padding: 14px 16px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-panel, 12px); background: var(--dsw-alias-bg-layer-1); box-shadow: var(--dsw-shadow-lv1); }
-        .dcs-brand { display: flex; align-items: center; gap: 12px; flex: 1 1 360px; min-width: 0; }
+        .dcs-brand { display: flex; align-items: center; gap: 12px; flex: 1 1 320px; min-width: 0; }
         .dcs-mark { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }
         .dcs-copy { min-width: 0; }
         .dcs-title { margin: 0; font: inherit; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--dsw-alias-label-primary); }
         .dcs-subtitle { margin: 2px 0 0; font: inherit; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
-        .dcs-switch { display: flex; align-items: stretch; gap: 2px; flex: 0 1 460px; min-width: 360px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); }
+        .dcs-switch { display: flex; align-items: stretch; gap: 2px; flex: 0 1 560px; min-width: 380px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); }
         .dcs-tab { appearance: none; flex: 1 1 0; min-width: 0; min-height: 32px; margin: 0; padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; line-height: 20px; font-weight: 400; text-align: center; white-space: nowrap; cursor: pointer; transition: color var(--ds-transition-duration-fast, 150ms) var(--ds-ease-in-out, ease), background-color var(--ds-transition-duration-fast, 150ms) var(--ds-ease-in-out, ease); }
         .dcs-tab:hover { color: var(--dsw-alias-label-primary); background: transparent; }
         .dcs-tab[aria-selected='true'], .dcs-tab[aria-selected='true']:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); box-shadow: var(--dsw-shadow-lv1); font-weight: 600; }
@@ -4981,6 +4983,18 @@ window.__ModuleLoader__.load({
         .dcs-pref-warning { margin-top: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); font-size: 12px; line-height: 1.6; }
         .dcs-pref-error { margin-top: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-error-primary, #e5484d); background: var(--dsw-alias-bg-layer-2); font-size: 12px; line-height: 1.6; }
         .dcs-pref-actions { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-top: 12px; }
+        .dcs-runtime-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .dcs-runtime-input { width: 132px; min-height: 30px; padding: 4px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 20px; }
+        .dcs-runtime-input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+        .dcs-runtime-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+        .dcs-runtime-chip { appearance: none; min-height: 24px; margin: 0; padding: 2px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 18px; cursor: pointer; }
+        .dcs-runtime-chip:hover:not(:disabled) { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-brand-primary); }
+        .dcs-runtime-chip[data-active='true'] { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-base); font-weight: 600; }
+        .dcs-runtime-chip:disabled { opacity: 0.55; cursor: default; }
+        .dcs-runtime-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+        .dcs-runtime-stat { display: grid; gap: 2px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
+        .dcs-runtime-stat-title { color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; }
+        .dcs-runtime-stat-value { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }
         /* AutoClaw owns its inner page's spacing; the shell owns the outer gutter. */
         .dcs-view > .ac-page { width: 100%; max-width: none; margin: 0; padding: 0; }
         @media (max-width: 760px) {
@@ -5555,23 +5569,344 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const RUNTIME_SETTINGS_ROUTE = '/api/dsh-connect-suite/runtime-settings'
+      const COMPACT_PRESETS = [
+        { value: '50%', label: '50%' },
+        { value: '70%', label: '70%' },
+        { value: '85%', label: '85%' },
+        { value: '', label: '默认' },
+      ]
+      const MAX_OUTPUT_OPTIONS = [
+        { value: null, label: '默认' },
+        { value: 16384, label: '16K' },
+        { value: 32768, label: '32K' },
+        { value: 65536, label: '64K' },
+        { value: 128000, label: '128K' },
+      ]
+
+      function formatCompactWindow(value) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '—'
+        if (value >= 1_000_000) {
+          const m = value / 1_000_000
+          return `${Number.isInteger(m) ? m : m.toFixed(1)}M`
+        }
+        if (value >= 1000) {
+          const k = value / 1000
+          return `${Number.isInteger(k) ? k : Math.round(k)}K`
+        }
+        return String(value)
+      }
+
+      async function fetchRuntimeSettings(signal) {
+        const response = await fetch(RUNTIME_SETTINGS_ROUTE, { credentials: 'same-origin', signal })
+        const text = await response.text()
+        let data = null
+        try { data = text ? JSON.parse(text) : null } catch { data = null }
+        if (!response.ok) {
+          throw new Error((data && typeof data.error === 'string' && data.error) || `HTTP ${response.status}`)
+        }
+        return data && typeof data === 'object' ? data : { ok: true, settings: {}, preview: null }
+      }
+
+      async function saveRuntimeSettingsRequest(payload) {
+        const response = await fetch(RUNTIME_SETTINGS_ROUTE, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const text = await response.text()
+        let data = null
+        try { data = text ? JSON.parse(text) : null } catch { data = null }
+        if (!response.ok) {
+          throw new Error((data && typeof data.error === 'string' && data.error) || `HTTP ${response.status}`)
+        }
+        return data && typeof data === 'object' ? data : { ok: true, settings: {}, preview: null }
+      }
+
+      function RuntimeToggleRow(props) {
+        const { label, help, checked, disabled, onChange } = props
+        return h('div', { className: 'dcs-pref-row' },
+          h('div', { className: 'dcs-pref-info' },
+            h('span', { className: 'dcs-pref-label' }, label),
+            h('span', { className: 'dcs-pref-help' }, help)
+          ),
+          h('div', { className: 'dcs-pref-options', role: 'radiogroup', 'aria-label': label },
+            h('button', {
+              type: 'button',
+              role: 'radio',
+              className: 'dcs-pref-choice',
+              'aria-checked': checked === true,
+              disabled,
+              onClick: () => { if (checked !== true) onChange(true) },
+            }, '开启'),
+            h('button', {
+              type: 'button',
+              role: 'radio',
+              className: 'dcs-pref-choice',
+              'aria-checked': checked !== true,
+              disabled,
+              onClick: () => { if (checked !== false) onChange(false) },
+            }, '关闭')
+          )
+        )
+      }
+
+      function RuntimeEcosystemContent(props) {
+        const {
+          settings,
+          preview,
+          draftThreshold,
+          loading,
+          saving,
+          error,
+          notice,
+          onDraftThresholdChange,
+          onSaveThreshold,
+          onClearThreshold,
+          onUpdateField,
+          onRefresh,
+        } = props || {}
+        const current = settings && typeof settings === 'object' ? settings : {
+          autoCompactThreshold: '',
+          maxOutputTokens: null,
+          autoContinueOnMaxTokens: true,
+          autoReconnectOnDrop: true,
+          autoContinueProgressStop: true,
+        }
+        const thresholdValue = typeof draftThreshold === 'string' ? draftThreshold : (current.autoCompactThreshold || '')
+        const busy = loading === true || saving === true
+        const planPreview = preview && preview.zcodePlan ? preview.zcodePlan : null
+        const startPreview = preview && preview.zcodeStartPlan ? preview.zcodeStartPlan : null
+
+        return h('div', { className: 'dcs-plan-page', 'data-zcodivity-runtime': 'panel' },
+          h('section', { className: 'dcs-plan-card' },
+            h('div', { className: 'dcs-plan-head' },
+              h('div', { className: 'dcs-plan-copy' },
+                h('h3', { className: 'dcs-plan-title' }, '运行与生态'),
+                h('p', { className: 'dcs-plan-note' }, '控制 ZCode Plan 与 ZCode Start Plan 的上下文自动压缩阈值、输出上限与断流恢复策略；保存后立即刷新模型元数据，无需重启 DSH。')
+              ),
+              h('div', { className: 'dcs-plan-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dcs-plan-button',
+                  disabled: busy,
+                  onClick: onRefresh,
+                }, loading === true ? '读取中…' : '刷新')
+              )
+            ),
+            error ? h('div', { className: 'dcs-pref-error', role: 'alert' }, error) : null,
+            notice ? h('div', { className: 'dcs-pref-warning', role: 'status' }, notice) : null,
+            h('div', { className: 'dcs-pref-list' },
+              h('div', { className: 'dcs-pref-row' },
+                h('div', { className: 'dcs-pref-info' },
+                  h('span', { className: 'dcs-pref-label' }, '上下文自动压缩阈值'),
+                  h('span', { className: 'dcs-pref-help' }, '提前触发 DSH 自动压缩上下文的阈值，支持百分比（如 50%、70%）或 token 数（如 80k、120000）；留空使用模型默认上限。'),
+                  h('div', { className: 'dcs-runtime-presets' },
+                    COMPACT_PRESETS.map(preset => h('button', {
+                      key: preset.label,
+                      type: 'button',
+                      className: 'dcs-runtime-chip',
+                      'data-active': (current.autoCompactThreshold || '') === preset.value,
+                      disabled: busy,
+                      onClick: () => onSaveThreshold(preset.value),
+                    }, preset.label))
+                  )
+                ),
+                h('div', { className: 'dcs-runtime-controls' },
+                  h('input', {
+                    type: 'text',
+                    className: 'dcs-runtime-input',
+                    'aria-label': '上下文自动压缩阈值',
+                    placeholder: '如 50% 或 80k',
+                    value: thresholdValue,
+                    disabled: busy,
+                    onChange: event => onDraftThresholdChange && onDraftThresholdChange(event.target.value),
+                    onKeyDown: event => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        if (onSaveThreshold) onSaveThreshold(thresholdValue)
+                      }
+                    },
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'dcs-plan-button',
+                    disabled: busy,
+                    onClick: () => onSaveThreshold && onSaveThreshold(thresholdValue),
+                  }, saving === true ? '保存中…' : '保存'),
+                  h('button', {
+                    type: 'button',
+                    className: 'dcs-plan-button',
+                    disabled: busy || (!thresholdValue && !current.autoCompactThreshold),
+                    onClick: () => onClearThreshold && onClearThreshold(),
+                  }, '清除')
+                )
+              ),
+              h('div', { className: 'dcs-pref-row' },
+                h('div', { className: 'dcs-pref-info' },
+                  h('span', { className: 'dcs-pref-label' }, '单次最大输出 Token'),
+                  h('span', { className: 'dcs-pref-help' }, '控制模型单轮回复的默认最大输出预算，减少长回答频繁达到输出上限被截断。')
+                ),
+                h('div', { className: 'dcs-pref-options', role: 'radiogroup', 'aria-label': '单次最大输出 Token' },
+                  MAX_OUTPUT_OPTIONS.map(option => h('button', {
+                    key: option.label,
+                    type: 'button',
+                    role: 'radio',
+                    className: 'dcs-pref-choice',
+                    'aria-checked': (current.maxOutputTokens ?? null) === option.value,
+                    disabled: busy,
+                    onClick: () => onUpdateField && onUpdateField('maxOutputTokens', option.value),
+                  }, option.label))
+                )
+              ),
+              h(RuntimeToggleRow, {
+                label: '输出截断自动续写',
+                help: '当模型因达到输出上限（max_tokens）被截断时，保留已输出内容并自动续写最多 2 轮（工具调用中途不会续写）。',
+                checked: current.autoContinueOnMaxTokens !== false,
+                disabled: busy,
+                onChange: value => onUpdateField && onUpdateField('autoContinueOnMaxTokens', value),
+              }),
+              h(RuntimeToggleRow, {
+                label: '异常断流自动重连（Start Plan）',
+                help: '网络抖动、响应超时或上游异常断流时，保留上下文自动重连最多 2 次。',
+                checked: current.autoReconnectOnDrop !== false,
+                disabled: busy,
+                onChange: value => onUpdateField && onUpdateField('autoReconnectOnDrop', value),
+              }),
+              h(RuntimeToggleRow, {
+                label: '提前结束任务续检（Start Plan）',
+                help: '工具执行过程中若模型宣布下一步操作却未发起工具调用就结束，自动核对一次是否遗漏步骤。',
+                checked: current.autoContinueProgressStop !== false,
+                disabled: busy,
+                onChange: value => onUpdateField && onUpdateField('autoContinueProgressStop', value),
+              })
+            ),
+            (planPreview || startPreview)
+              ? h('div', { className: 'dcs-runtime-preview' },
+                  planPreview
+                    ? h('div', { className: 'dcs-runtime-stat' },
+                        h('span', { className: 'dcs-runtime-stat-title' }, 'ZCode Plan（付费）当前生效预算'),
+                        h('span', { className: 'dcs-runtime-stat-value' },
+                          `上下文 ${formatCompactWindow(planPreview.effectiveContextWindow)} / ${formatCompactWindow(planPreview.baseContextWindow)} · 最大输出 ${formatCompactWindow(planPreview.effectiveMaxOutputTokens)}`)
+                      )
+                    : null,
+                  startPreview
+                    ? h('div', { className: 'dcs-runtime-stat' },
+                        h('span', { className: 'dcs-runtime-stat-title' }, 'ZCode Start Plan（赠送）当前生效预算'),
+                        h('span', { className: 'dcs-runtime-stat-value' },
+                          `上下文 ${formatCompactWindow(startPreview.effectiveContextWindow)} / ${formatCompactWindow(startPreview.baseContextWindow)} · 最大输出 ${formatCompactWindow(startPreview.effectiveMaxOutputTokens)}`)
+                      )
+                    : null
+                )
+              : null
+          )
+        )
+      }
+
+      function RuntimeEcosystemPanel() {
+        const [settings, setSettings] = React.useState(null)
+        const [preview, setPreview] = React.useState(null)
+        const [draftThreshold, setDraftThreshold] = React.useState('')
+        const [loading, setLoading] = React.useState(true)
+        const [saving, setSaving] = React.useState(false)
+        const [error, setError] = React.useState(null)
+        const [notice, setNotice] = React.useState(null)
+        const [revision, setRevision] = React.useState(0)
+
+        React.useEffect(() => {
+          let active = true
+          const controller = typeof AbortController === 'function' ? new AbortController() : null
+          setLoading(true)
+          setError(null)
+          fetchRuntimeSettings(controller ? controller.signal : undefined)
+            .then(data => {
+              if (!active) return
+              const next = data && data.settings ? data.settings : null
+              setSettings(next)
+              setPreview(data && data.preview ? data.preview : null)
+              setDraftThreshold(next && typeof next.autoCompactThreshold === 'string' ? next.autoCompactThreshold : '')
+              setLoading(false)
+            })
+            .catch(err => {
+              if (!active || (err && err.name === 'AbortError')) return
+              setError(err instanceof Error ? err.message : String(err))
+              setLoading(false)
+            })
+          return () => {
+            active = false
+            if (controller) controller.abort()
+          }
+        }, [revision])
+
+        const applyPatch = (patch, message) => {
+          setSaving(true)
+          setError(null)
+          setNotice(null)
+          saveRuntimeSettingsRequest(patch)
+            .then(data => {
+              const next = data && data.settings ? data.settings : null
+              setSettings(next)
+              setPreview(data && data.preview ? data.preview : null)
+              if (next && typeof next.autoCompactThreshold === 'string') {
+                setDraftThreshold(next.autoCompactThreshold)
+              }
+              setNotice(message || '已保存运行与生态配置，模型预算已立即刷新。')
+              setSaving(false)
+            })
+            .catch(err => {
+              setError(err instanceof Error ? err.message : String(err))
+              setSaving(false)
+            })
+        }
+
+        return h(RuntimeEcosystemContent, {
+          settings,
+          preview,
+          draftThreshold,
+          loading,
+          saving,
+          error,
+          notice,
+          onDraftThresholdChange: value => setDraftThreshold(value),
+          onSaveThreshold: value => {
+            const trimmed = typeof value === 'string' ? value.trim() : ''
+            setDraftThreshold(trimmed)
+            applyPatch(
+              { autoCompactThreshold: trimmed },
+              trimmed
+                ? `已保存上下文自动压缩阈值（${trimmed}），模型上下文预算已立即刷新。`
+                : '已恢复默认上下文自动压缩阈值，模型上下文预算已立即刷新。'
+            )
+          },
+          onClearThreshold: () => {
+            setDraftThreshold('')
+            applyPatch({ autoCompactThreshold: '' }, '已清除自定义压缩阈值，恢复模型默认上下文上限。')
+          },
+          onUpdateField: (field, value) => applyPatch({ [field]: value }, '已保存运行与生态配置，模型元数据已立即刷新。'),
+          onRefresh: () => setRevision(value => value + 1),
+        })
+      }
+
       function SettingsShell(props) {
         const { autoclaw, zcode, t } = props
         const [active, setActive] = React.useState('autoclaw')
-        // Lazy-mount ZCode on first visit, then keep both panels mounted so hidden
-        // forms/drafts survive switching. AutoClaw stays mounted as the default view,
-        // with its tab placed last in the navigation order.
+        // Lazy-mount secondary tabs on first visit, then keep panels mounted so hidden
+        // forms/drafts survive switching. AutoClaw stays mounted as the default view.
         const [visitedZcode, setVisitedZcode] = React.useState(false)
         const [visitedZcodePlan, setVisitedZcodePlan] = React.useState(false)
+        const [visitedRuntime, setVisitedRuntime] = React.useState(false)
         const baseId = React.useId()
         const tabs = [
           { id: 'zcode-plan', label: t('tab.zcodePlan') },
           { id: 'zcode', label: zcode.label },
           { id: 'autoclaw', label: t('tab.autoclaw') },
+          { id: 'runtime', label: t('tab.runtime') },
         ]
         const choose = id => {
           if (id === 'zcode') setVisitedZcode(true)
           if (id === 'zcode-plan') setVisitedZcodePlan(true)
+          if (id === 'runtime') setVisitedRuntime(true)
           setActive(id)
         }
         const onTabKeyDown = (event, index) => {
@@ -5640,6 +5975,15 @@ window.__ModuleLoader__.load({
                 'aria-labelledby': tabId('zcode'),
                 hidden: active !== 'zcode',
               }, h(zcode.component))
+            : null,
+          visitedRuntime
+            ? h('div', {
+                className: 'dcs-view dcs-view-runtime',
+                role: 'tabpanel',
+                id: panelId('runtime'),
+                'aria-labelledby': tabId('runtime'),
+                hidden: active !== 'runtime',
+              }, h(RuntimeEcosystemPanel))
             : null
         )
       }
@@ -5685,7 +6029,18 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return { SETTINGS_NS, COPY, CSS, ZcodePlanContent, ZcodePlanPreferencesSection, ZcodePlanPanel, SettingsShell, registerSettings }
+      return {
+        SETTINGS_NS,
+        COPY,
+        CSS,
+        ZcodePlanContent,
+        ZcodePlanPreferencesSection,
+        ZcodePlanPanel,
+        RuntimeEcosystemContent,
+        RuntimeEcosystemPanel,
+        SettingsShell,
+        registerSettings,
+      }
     })()
 
     const __canUnifySettings = __zcode && typeof __zcode.Panel === 'function'

@@ -147,6 +147,8 @@ export class NativeZcodeStartPlanAdapter {
   #mergeSingleAccount
   /** 被面板隐藏「模型栏位」的账号 id 集合（栏位路由仍注册，靠空目录隐藏）。 */
   #hiddenAccounts
+  /** 可选运行与生态配置读取器（自动压缩阈值、输出上限与恢复开关）。 */
+  #runtimeSettings
 
   /**
    * @param {{
@@ -174,6 +176,22 @@ export class NativeZcodeStartPlanAdapter {
     this.#hiddenAccounts = new Set(
       Array.isArray(options.hiddenAccounts) ? options.hiddenAccounts.filter((id) => typeof id === 'string') : [],
     )
+    this.#runtimeSettings = typeof options.runtimeSettings === 'function' ? options.runtimeSettings : undefined
+  }
+
+  async #readRuntimeSettings() {
+    if (this.#runtimeSettings === undefined) return undefined
+    try {
+      return await this.#runtimeSettings()
+    } catch {
+      return undefined
+    }
+  }
+
+  #applyBudget(model, runtime) {
+    if (!runtime || typeof runtime !== 'object') return model
+    if (typeof runtime.applyModelBudget === 'function') return runtime.applyModelBudget(model)
+    return model
   }
 
   /** 面板开关「统一选号」栏位的可见性（重启后由 assemble 恢复）。 */
@@ -292,7 +310,11 @@ export class NativeZcodeStartPlanAdapter {
    * workbuddy 的可见性机制；路由本身留着，老会话不炸。
    */
   async #accountModels(provider, accountId) {
-    const [baseModels, entry] = await Promise.all([this.#models(), Promise.resolve(this.#pool?.get(accountId))])
+    const [baseModels, entry, runtime] = await Promise.all([
+      this.#models(),
+      Promise.resolve(this.#pool?.get(accountId)),
+      this.#readRuntimeSettings(),
+    ])
     if (entry === undefined || entry.enabled !== true) return []
     const now = Date.now()
     return baseModels.map((model) => {
@@ -301,7 +323,7 @@ export class NativeZcodeStartPlanAdapter {
       const reset = limited
         ? new Date(limitedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         : ''
-      const meta = toModelInfo(provider, model)
+      const meta = toModelInfo(provider, this.#applyBudget(model, runtime))
       return {
         ...meta,
         description: limited
@@ -325,16 +347,18 @@ export class NativeZcodeStartPlanAdapter {
     }
     /** 统一栏位：面板关掉 = 空目录 = 宿主隐藏分组（路由保留，老会话不炸）。 */
     if (this.#unifiedVisible !== true) return []
-    return (await this.#models()).map((model) => toModelInfo(provider, model))
+    const [models, runtime] = await Promise.all([this.#models(), this.#readRuntimeSettings()])
+    return models.map((model) => toModelInfo(provider, this.#applyBudget(model, runtime)))
   }
 
   async resolveModel(provider, model) {
     const accountId = NativeZcodeStartPlanAdapter.accountIdFromRoute(this.#provider, provider)
     const idPin = parsePinnedModelId(model)
     const lookupId = idPin === null ? model : idPin.baseModelId
-    const found = findModel(await this.#models(), lookupId)
+    const [models, runtime] = await Promise.all([this.#models(), this.#readRuntimeSettings()])
+    const found = findModel(models, lookupId)
     if (found === undefined) return { provider, id: model, name: model }
-    const meta = toModelInfo(provider, found)
+    const meta = toModelInfo(provider, this.#applyBudget(found, runtime))
     /** 0.3.0 的 @acct: 后缀仍原样放行（id 与请求一致是宿主硬契约）。 */
     if (idPin !== null) return { ...meta, id: model }
     return meta
@@ -379,13 +403,20 @@ export class NativeZcodeStartPlanAdapter {
         /** 钉定 id 解析回基础模型查元数据（plan-client 内部同样会解析）。 */
         const idPin = parsePinnedModelId(options.model)
         const lookupId = idPin === null ? options.model : idPin.baseModelId
-        const resolved = findModel(await adapter.#models(), lookupId)
+        const [models, runtime] = await Promise.all([adapter.#models(), adapter.#readRuntimeSettings()])
+        const baseResolved = findModel(models, lookupId)
+        const resolved = baseResolved ? adapter.#applyBudget(baseResolved, runtime) : undefined
+        const configuredCap = resolved?.maxTokens
+        const effectiveMaxTokens = Number.isSafeInteger(options.maxTokens) && options.maxTokens > 0
+          ? (Number.isSafeInteger(configuredCap) && configuredCap > 0 ? Math.min(options.maxTokens, configuredCap) : options.maxTokens)
+          : configuredCap
         const stream = recoverStream(adapter.#client, {
           options: { ...options, provider },
           /** 账号栏位 → 路由级钉定；@acct: 后缀由 plan-client 自己解析。 */
           pinnedAccountId: NativeZcodeStartPlanAdapter.accountIdFromRoute(adapter.#provider, provider) ?? undefined,
           model: resolved,
-          maxTokens: options.maxTokens,
+          maxTokens: effectiveMaxTokens,
+          runtimeSettings: runtime,
           signal: options.signal,
           onRetry: (info) => adapter.#log(`[zcode] 重试（${info.reason}，第 ${info.attempt + 1} 次）：${info.message}`),
         })

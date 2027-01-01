@@ -680,6 +680,11 @@ export class ZcodePlanClient {
             switched = true
             break
           }
+          if (kind === 'context_overflow') {
+            throw Object.assign(new Error(describeUpstreamError(response.status, text)), {
+              code: codeForUpstreamKind(kind),
+            })
+          }
           if (kind === 'concurrency') {
             const action = await this.#handleConcurrency({
               accountId,
@@ -856,11 +861,15 @@ export class ZcodePlanClient {
             request.onRetry?.({ reason: 'captcha', attempt, message: describeUpstreamError(200, text) })
             continue
           }
-          /** HTTP 200 包裹的风控：同样绝不重试（账号冷却惩罚）。 */
           /** HTTP 200 包裹的风控：同样绝不重试（账号冷却惩罚），并自动清除限流标记。 */
           if (kind === 'risk') {
             this.#clearRateLimitOnRisk(accountId, model, 200, text)
             throw Object.assign(new Error(describeUpstreamError(200, text)), { code: RISK_BLOCKED_CODE })
+          }
+          if (kind === 'context_overflow') {
+            throw Object.assign(new Error(describeUpstreamError(200, text)), {
+              code: codeForUpstreamKind(kind),
+            })
           }
           /**
            * 统一选号的韧性兜底（0.9.9，与非 200 路径同口径）：auth / other

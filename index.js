@@ -19,6 +19,12 @@ import { isVolatile } from './src/volatile.js'
 import { makeZcodePlanRoutes } from './src/zcode-plan.js'
 import { createZcodePlanProvider } from './src/zcode-plan-provider.js'
 import { createZcodePlanDefaultModel } from './src/zcode-plan-defaults.js'
+import {
+  makeRuntimeSettingsRoutes,
+  readRuntimeSettings,
+  resolveEffectiveContextWindow,
+  resolveEffectiveMaxTokens,
+} from './src/runtime-settings.js'
 
 export {
   Config,
@@ -127,12 +133,38 @@ export function apply(ctx, config) {
     log.error('[connect-suite] AutoClaw failed to start (ZCode remains available):', error)
   }
 
+  const sharedDataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
+  const readSuiteRuntimeSettings = () => readRuntimeSettings(sharedDataDir ? { dataDir: sharedDataDir } : {})
+  const startPlanRuntimeSettings = async () => {
+    const settings = await readSuiteRuntimeSettings()
+    return {
+      ...settings,
+      applyModelBudget(model) {
+        if (!model || typeof model !== 'object') return model
+        const baseWindow = Number.isSafeInteger(model.contextWindow) && model.contextWindow > 0
+          ? model.contextWindow
+          : 1_000_000
+        const baseMax = Number.isSafeInteger(model.maxTokens) && model.maxTokens > 0
+          ? model.maxTokens
+          : 32_768
+        return {
+          ...model,
+          contextWindow: resolveEffectiveContextWindow(baseWindow, settings.autoCompactThreshold),
+          maxTokens: resolveEffectiveMaxTokens(baseMax, settings.maxOutputTokens, 128_000),
+        }
+      },
+    }
+  }
+
   // --- ZCode Start Plan ----------------------------------------------------
   // Its config is ordinary (non-volatile), so editing ZCode settings makes the
   // loader restart this merged fiber: both halves are disposed and re-applied
   // with the new snapshots.
   try {
-    const result = zcodePlugin.apply(ctx, resolved.zcode)
+    const result = zcodePlugin.apply(ctx, {
+      ...resolved.zcode,
+      runtimeSettings: startPlanRuntimeSettings,
+    })
     const zcodeCleanup = toDisposer(result)
     if (zcodeCleanup) cleanups.push({ label: 'zcode', dispose: zcodeCleanup })
   } catch (error) {
@@ -150,9 +182,9 @@ export function apply(ctx, config) {
   let planProvider
   let planAdapterHandle
   try {
-    const dataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
     planProvider = createZcodePlanProvider({
-      ...(dataDir ? { dataDir } : {}),
+      ...(sharedDataDir ? { dataDir: sharedDataDir } : {}),
+      readRuntimeSettings: readSuiteRuntimeSettings,
       resolveAttachments: typeof ctx.get === 'function' ? () => ctx.get('attachments') : undefined,
       log: message => log.info(message),
     })
@@ -172,13 +204,17 @@ export function apply(ctx, config) {
     try {
       ctx.inject(['webServer'], webCtx => {
         if (!webCtx || !webCtx.webServer || typeof webCtx.webServer.register !== 'function') return
-        const dataDir = typeof resolved.zcode?.dataDir === 'string' ? resolved.zcode.dataDir.trim() : ''
+        const dataDir = sharedDataDir
         const refreshPlanModels = () => {
           // Saving models or preferences changes advertised metadata/defaults.
           // `replace` announces the topology change, and the standard
           // models-updated event makes every connected client reload it live.
           try { planAdapterHandle?.replace?.([planProvider.provider]) } catch { /* older hosts refresh on next open */ }
           try { ctx.emit?.('llm/models-updated', planProvider.provider) } catch { /* notification must not fail the save */ }
+        }
+        const refreshAllModels = () => {
+          refreshPlanModels()
+          try { ctx.emit?.('zcodivity/runtime-settings-updated') } catch { /* Start Plan listener optional */ }
         }
         const defaultModel = createZcodePlanDefaultModel({
           resolveService: () => typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : undefined,
@@ -192,6 +228,13 @@ export function apply(ctx, config) {
         })) {
           const undo = webCtx.webServer.register(route)
           if (typeof undo === 'function') cleanups.push({ label: 'zcode-plan-route', dispose: undo })
+        }
+        for (const route of makeRuntimeSettingsRoutes({
+          dataDir,
+          onSettingsSaved: refreshAllModels,
+        })) {
+          const undo = webCtx.webServer.register(route)
+          if (typeof undo === 'function') cleanups.push({ label: 'runtime-settings-route', dispose: undo })
         }
       })
     } catch (error) {

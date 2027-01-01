@@ -33,6 +33,7 @@ const FRIENDLY = Object.freeze({
    */
   RISK_BLOCKED: '模型通道触发了上游风控拦截（非额度问题），已自动清除本账号的限流标记，可稍后重试，请勿连续重试。',
   AUTH: '模型通道凭据失效，请重新登录该通道的账号。',
+  CONTEXT_WINDOW_EXCEEDED: '当前对话上下文已超出模型窗口上限，请压缩上下文、减少工具输出或附件后重试。',
   CAPTCHA_FAILED: '模型通道验证码（captcha）产出失败，请检查验证码载体是否可用。',
   ABORTED: '请求已取消。',
   PROVIDER_ERROR: '模型通道暂时不可用，请稍后重试。',

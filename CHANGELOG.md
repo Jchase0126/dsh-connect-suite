@@ -2,6 +2,13 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.7.2] — 2027-01-01
+
+- 新增「运行与生态」设置标签页，仿照 AGY 精选并适配 ZCode 通道的有效能力：支持配置上下文自动压缩阈值（如 `50%`、`80k`、`120000`，留空使用默认）与单次最大输出 Token 上限（`4096`–`128000`），保存后即时刷新模型上下文预算。
+- ZCode Plan 与 ZCode Start Plan 均接入动态有效 `contextWindow` / `defaultMaxTokens`、上游 `1261` / `413` 精确识别为 `CONTEXT_WINDOW_EXCEEDED`（不误切号、不盲目重试），以及输出触达 `max_tokens` 上限时的有界自动续写（最多 2 次，跳过工具调用，可在设置中开关）。
+- 「运行与生态」同步提供断流自动重连与提前结束核对的独立开关。
+- 整合测试 90/90，ZCode 上游回归 389/389。
+
 ## [1.7.1] — 2027-01-01
 
 - Start Plan 对有工具历史、只宣布行动就正常停止的部分中文回复追加一次未完成步骤核对，不直接重放命令，可能额外消耗额度。

@@ -179,15 +179,30 @@ export function describeUpstreamError(status, body) {
 }
 
 /**
+ * 判断上游是否返回了上下文窗口超限（如业务码 1261 / HTTP 413 / 上下文长度超限文案）。
+ *
+ * @param {number} status
+ * @param {string} body
+ * @returns {boolean}
+ */
+export function isZcodeContextOverflow(status, body) {
+  if (status === 413) return true
+  if (hasBusinessCode(body, 1261)) return true
+  const text = String(body ?? '')
+  return /context.{0,24}(?:length|window|limit|exceed|overflow|too\s+long|maximum)|maximum\s+context|too\s+many\s+tokens|prompt\s+is\s+too\s+long|input\s+is\s+too\s+long|上下文(?:长度|窗口|超限|过长|超出)|超出最大(?:上下文|长度|token)/i.test(text)
+}
+
+/**
  * 上游错误分类（供重试循环直接路由）。
  *
  * @param {number} status HTTP 状态码
  * @param {string} body 响应正文
- * @returns {'quota' | 'concurrency' | 'captcha' | 'risk' | 'auth' | 'other'}
+ * @returns {'quota' | 'concurrency' | 'captcha' | 'risk' | 'auth' | 'context_overflow' | 'other'}
  */
 export function classifyUpstreamError(status, body) {
   if (isZcodeRiskBlocked(body)) return 'risk'
   if (isZcodeAuthFailed(status, body)) return 'auth'
+  if (isZcodeContextOverflow(status, body)) return 'context_overflow'
   if (isZcodeConcurrencyLimited(body)) return 'concurrency'
   if (isZcodeQuotaExhausted(body)) return 'quota'
   if (isZcodeCaptchaRejected(body)) return 'captcha'
@@ -242,6 +257,8 @@ export function codeForUpstreamKind(kind) {
       return 'QUOTA'
     case 'auth':
       return 'AUTH'
+    case 'context_overflow':
+      return 'CONTEXT_WINDOW_EXCEEDED'
     case 'captcha':
       return 'CAPTCHA_FAILED'
     case 'timeout':

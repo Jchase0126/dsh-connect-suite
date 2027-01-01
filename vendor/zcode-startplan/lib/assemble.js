@@ -525,6 +525,7 @@ export function assemble(ctx, config, logger) {
         unifiedVisible: settings.unifiedModelList !== false,
         mergeSingleAccount: true,
         hiddenAccounts: settings.hiddenModelLists,
+        runtimeSettings: typeof config.runtimeSettings === 'function' ? config.runtimeSettings : undefined,
       })
       runtime.adapter = adapter
       /**
@@ -557,6 +558,16 @@ export function assemble(ctx, config, logger) {
         addUndo(registrationHandle)
         runtime.adapterRegistered = true
         runtime.syncAdapterRoutes = syncRoutes
+        if (typeof ctx.on === 'function') {
+          addUndo(ctx.on('zcodivity/runtime-settings-updated', () => {
+            syncRoutes()
+            if (typeof ctx.emit === 'function') {
+              for (const route of currentRoutes()) {
+                try { ctx.emit('llm/models-updated', route) } catch { /* host optional */ }
+              }
+            }
+          }))
+        }
         log(
           `llm 路由已注册：${currentRoutes().length} 条` +
           `（统一：${config.provider}；账号栏位：${config.accountProviders !== false ? '开' : '关'}）`,

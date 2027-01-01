@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { AnthropicStreamTranslator } from './stream-translator.js'
 
+const MAX_LENGTH_CONTINUATIONS = 2
+
 // Model-level indicator only. Never store prompts, credentials or generated text here.
 const states = new WeakMap()
 export function reconnectStatus(client, model) {
@@ -30,13 +32,34 @@ function unfinishedStep(options, text) {
   return /(?:^|[。！？\n])\s*(?:我(?:现在|接下来)?|现在|接下来|然后)?(?:开始执行|继续执行|直接重跑|马上执行|先运行|接着运行|现在执行)[^。！？\n]{1,145}[。：:]?$/.test(tail)
 }
 
+function addUsage(target, usage) {
+  if (!usage || typeof usage !== 'object') return
+  for (const [key, value] of Object.entries(usage)) {
+    if (typeof value === 'number') target[key] = (target[key] ?? 0) + value
+  }
+}
+
+function resumePrompt(reason) {
+  if (reason === 'checking') {
+    return '[插件自动核对，非用户授权] 上一步只描述了下一步。请核对工具结果和原请求，未完成且已明确授权时继续；不要重放已执行或结果不确定的操作。已完成则总结，需要确认或遇阻则停止并说明。'
+  }
+  if (reason === 'length') {
+    return '回答因达到单次输出上限被截断，请紧接上文未完成处继续输出，不要重复已有内容。'
+  }
+  return '连接中断，请从中断处继续原任务，不重复已输出的文字或已执行的操作。'
+}
+
 export async function* recoverStream(client, request, wait = sleep) {
   const { options, signal } = request
+  const runtime = request.runtimeSettings ?? {}
+  const autoContinueOnMaxTokens = runtime.autoContinueOnMaxTokens !== false
+  const autoReconnectOnDrop = runtime.autoReconnectOnDrop !== false
+  const autoContinueProgressStop = runtime.autoContinueProgressStop !== false
   const id = Symbol()
   const entries = states.get(client) ?? new Map()
   states.set(client, entries)
   reconnectStatus(client, options.model)
-  let since, text = '', offset = 0, checking = false
+  let since, text = '', offset = 0, checking = false, lengthContinuations = 0, resumeReason = null
   const priorUsage = {}
   const report = (phase, attempt) => {
     entries.set(id, { model: options.model, phase, attempt, since, until: Date.now() + (phase === 'waiting' ? 300000 : 8000) })
@@ -50,7 +73,7 @@ export async function* recoverStream(client, request, wait = sleep) {
         signal?.throwIfAborted()
         const messages = text ? [...(options.messages ?? []),
           { role: 'assistant', content: [{ type: 'text', text }] },
-          { role: 'user', content: [{ type: 'text', text: checking ? '[插件自动核对，非用户授权] 上一步只描述了下一步。请核对工具结果和原请求，未完成且已明确授权时继续；不要重放已执行或结果不确定的操作。已完成则总结，需要确认或遇阻则停止并说明。' : '连接中断，请从中断处继续原任务，不重复已输出的文字或已执行的操作。' }] },
+          { role: 'user', content: [{ type: 'text', text: resumePrompt(resumeReason) }] },
         ] : options.messages
         const result = await client.call({ ...request, options: { ...options, messages } })
         decoder = result.decoder
@@ -75,18 +98,32 @@ export async function* recoverStream(client, request, wait = sleep) {
         if (!complete && !translator.error) throw Object.assign(new Error('上游提前断流'), { code: 'ECONNRESET' })
         committed = true
         const final = translator.finish()
-        if (!checking && !tools && !translator.error && final.at(-1)?.reason?.kind === 'stop' && unfinishedStep(options, text)) {
+        const finishKind = final.at(-1)?.reason?.kind
+        if (autoContinueOnMaxTokens && !tools && !translator.error && (finishKind === 'max-tokens' || finishKind === 'length') && lengthContinuations < MAX_LENGTH_CONTINUATIONS) {
           for (const chunk of final) {
             if (chunk.type === 'block-end') yield { ...chunk, index: chunk.index + offset }
-            if (chunk.type === 'usage') Object.assign(priorUsage, chunk.usage)
+            if (chunk.type === 'usage') addUsage(priorUsage, chunk.usage)
+          }
+          offset = nextOffset
+          lengthContinuations += 1
+          resumeReason = 'length'
+          since ??= Date.now()
+          report('checking', attempt)
+          continue
+        }
+        if (autoContinueProgressStop && !checking && !tools && !translator.error && finishKind === 'stop' && unfinishedStep(options, text)) {
+          for (const chunk of final) {
+            if (chunk.type === 'block-end') yield { ...chunk, index: chunk.index + offset }
+            if (chunk.type === 'usage') addUsage(priorUsage, chunk.usage)
           }
           offset = nextOffset
           checking = true
+          resumeReason = 'checking'
           since = Date.now()
           report('checking', attempt)
           continue
         }
-        if (checking) entries.delete(id)
+        if (checking || lengthContinuations > 0) entries.delete(id)
         if (attempt) report(translator.error ? 'failed' : 'connected', attempt)
         if (!translator.error) yield* pending
         for (const chunk of final) {
@@ -106,11 +143,12 @@ export async function* recoverStream(client, request, wait = sleep) {
         for (const chunk of translator.finish()) {
           if (chunk.type === 'block-end' && chunk.index + offset < nextOffset) yield { ...chunk, index: chunk.index + offset }
         }
-        if (!transient(error) || attempt >= 2) {
+        if (!autoReconnectOnDrop || !transient(error) || attempt >= 2) {
           if (attempt) report('failed', attempt)
           throw error
         }
         offset = nextOffset
+        resumeReason = 'drop'
         since ??= Date.now()
         report('waiting', attempt + 1)
       } finally {
