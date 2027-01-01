@@ -4058,8 +4058,11 @@ window.__ModuleLoader__.load({
        * 前缀优先级：**耗尽 > 风控**。耗尽时已经有一个 ⚠，再加一个同类符号只会
        * 让两个状态混成一句看不懂的「⚠⚠」；风控的说明放在 tooltip 里逐条列出。
        */
+      const usageLabel = Number.isFinite(shown?.usedRatio)
+        ? ` · 已用 ${Number((Math.max(0, Math.min(1, shown.usedRatio)) * 100).toFixed(1))}%`
+        : ''
       const label = shown !== undefined
-        ? `${exhausted || routedExhausted ? '⚠ ' : riskBlocked ? '⚠ ' : ''}${shown.nickname}`
+        ? `${exhausted || routedExhausted ? '⚠ ' : riskBlocked ? '⚠ ' : ''}${shown.nickname}${usageLabel}`
         : refreshing
           ? '读取中…'
           : '无可用账号'
@@ -4233,7 +4236,7 @@ window.__ModuleLoader__.load({
             className: 'zsp-route',
             'data-state': state,
             title: tooltip,
-            'aria-label': shown !== undefined ? `${shown.nickname}。${tooltip}` : tooltip,
+            'aria-label': shown !== undefined ? `${shown.nickname}${usageLabel}。${tooltip}` : tooltip,
             'aria-busy': refreshing,
             onClick: checkNow,
           },

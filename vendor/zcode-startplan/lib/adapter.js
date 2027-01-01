@@ -144,6 +144,7 @@ export class NativeZcodeStartPlanAdapter {
   #accountProviders
   /** 统一选号栏位当前是否可见（面板开关，assemble 持久化）。 */
   #unifiedVisible
+  #mergeSingleAccount
   /** 被面板隐藏「模型栏位」的账号 id 集合（栏位路由仍注册，靠空目录隐藏）。 */
   #hiddenAccounts
 
@@ -155,6 +156,7 @@ export class NativeZcodeStartPlanAdapter {
    *   displayName?: string,
    *   log?: (message: string) => void,
    *   accountProviders?: boolean,
+   *   mergeSingleAccount?: boolean,
    *   pool?: import('./pool.js').AccountPool,
    * }} options
    */
@@ -168,6 +170,7 @@ export class NativeZcodeStartPlanAdapter {
     this.#pool = options.pool
     /** 统一选号栏位默认可见；面板开关经 setUnifiedVisible() 翻转。 */
     this.#unifiedVisible = options.unifiedVisible !== false
+    this.#mergeSingleAccount = options.mergeSingleAccount === true
     this.#hiddenAccounts = new Set(
       Array.isArray(options.hiddenAccounts) ? options.hiddenAccounts.filter((id) => typeof id === 'string') : [],
     )
@@ -313,6 +316,11 @@ export class NativeZcodeStartPlanAdapter {
     /** 账号栏位：只列该账号的模型；面板隐藏/停用/删除 = 空目录 = 隐藏该栏位。 */
     if (accountId !== null) {
       if (this.#hiddenAccounts.has(accountId)) return []
+      // 只隐藏重复目录；旧会话仍可通过原 provider 解析及调用。
+      if (this.#mergeSingleAccount && this.#unifiedVisible && this.#pool?.list) {
+        const enabled = this.#pool.list().filter(entry => entry.enabled === true)
+        if (enabled.length === 1 && enabled[0].id === accountId) return []
+      }
       return this.#accountModels(provider, accountId)
     }
     /** 统一栏位：面板关掉 = 空目录 = 宿主隐藏分组（路由保留，老会话不炸）。 */

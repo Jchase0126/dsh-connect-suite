@@ -523,6 +523,7 @@ export function assemble(ctx, config, logger) {
         accountProviders: config.accountProviders !== false,
         pool: runtime.pool,
         unifiedVisible: settings.unifiedModelList !== false,
+        mergeSingleAccount: true,
         hiddenAccounts: settings.hiddenModelLists,
       })
       runtime.adapter = adapter

@@ -2,6 +2,12 @@
 
 本文件记录 `dsh-connect-suite` 整合包的变化。上游各自的变更历史保留在 [vendor/autoclaw/CHANGELOG.md](vendor/autoclaw/CHANGELOG.md) 与 [vendor/zcode-startplan/CHANGELOG.md](vendor/zcode-startplan/CHANGELOG.md)。
 
+## [1.6.7] — 2027-01-01
+
+- 在模型栏账号旁显示赠送额度已用百分比，未知时不虚构比例。
+- 单启用账号时优先显示统一入口，保留旧会话路由。关闭统一选号或多账号时保留独立入口。
+- 整合测试 82/82，ZCode 测试 388/388。
+
 ## [1.6.6] — 2027-01-01
 
 - 付费账号下单独显示官方赠送额度、截止时间、已用与剩余，支持手动刷新及页面可见时每分钟更新。

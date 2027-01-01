@@ -127,6 +127,21 @@ test('adapter.providerInfo：账号栏位名「ZCode Start Plan · 昵称」，p
   assert.ok(orphan.name.length > 0)
 })
 
+test('单账号合并目录不破坏原路由，关闭统一选号或增加账号后恢复', async t => {
+  const pool = await makePool(t, 'merge')
+  const first = pool.add(cred('a'), '主号')
+  const adapter = new NativeZcodeStartPlanAdapter({ client: {}, models: baseModels, pool, mergeSingleAccount: true })
+  const route = NativeZcodeStartPlanAdapter.accountRoute('zcode-start-plan', first.entry.id)
+  assert.deepEqual(await adapter.listModels(route), [])
+  assert.equal((await adapter.listModels('zcode-start-plan')).length, 2)
+  assert.equal((await adapter.resolveModel(route, 'GLM-5.3')).context.contextWindow, 1000000)
+  adapter.setUnifiedVisible(false)
+  assert.equal((await adapter.listModels(route)).length, 2)
+  adapter.setUnifiedVisible(true)
+  pool.add(cred('b'), '副号')
+  assert.equal((await adapter.listModels(route)).length, 2)
+})
+
 test('adapter.listModels：账号栏位只列该账号；停用/删除 = 空目录（隐藏分组）', async (t) => {
   const pool = await makePool(t, 'list')
   const first = pool.add(cred('a'), '主号')
